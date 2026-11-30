@@ -14,7 +14,7 @@ import com.calculosventas.ui.PantallaInicio
 import com.calculosventas.ui.PantallaJustificacion
 import com.calculosventas.ui.PantallaManual
 import com.calculosventas.ui.PantallaResumen
-import com.calculosventas.ui.PantallaSacos
+import com.calculosventas.ui.PantallaBultos
 import com.calculosventas.ui.TemaVentas
 
 class MainActivity : ComponentActivity() {
@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = vm.pila.size > 1) { vm.atras() }
                 when (vm.pantalla) {
                     Pantalla.INICIO -> PantallaInicio(vm)
-                    Pantalla.SACOS -> PantallaSacos(vm)
+                    Pantalla.BULTOS -> PantallaBultos(vm)
                     Pantalla.CASTIGO -> PantallaCastigo(vm)
                     Pantalla.RESUMEN -> PantallaResumen(vm)
                     Pantalla.INFORME -> PantallaInforme(vm)

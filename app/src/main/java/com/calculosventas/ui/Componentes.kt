@@ -47,7 +47,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calculosventas.core.CATEGORIAS
+import com.calculosventas.core.CULTIVOS
 import com.calculosventas.core.Formato
+import com.calculosventas.core.Reglas
 import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.Venta
 import java.math.BigDecimal
@@ -177,6 +180,7 @@ fun CampoPeso(
     etiqueta: String,
     permitirCero: Boolean = false,
     modifier: Modifier = Modifier,
+    mensajeError: String = if (permitirCero) "Número de 0 en adelante, máximo 2 decimales" else "Número mayor que 0, máximo 2 decimales",
 ) {
     val valido = valor.isBlank() ||
         (if (permitirCero) Formato.leerPesoOCero(valor) else Formato.leerPeso(valor)) != null
@@ -186,11 +190,59 @@ fun CampoPeso(
         label = { Text(etiqueta) },
         singleLine = true,
         isError = !valido,
-        supportingText = if (!valido) ({ Text("Número mayor que 0, máximo 2 decimales") }) else null,
+        supportingText = if (!valido) ({ Text(mensajeError) }) else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Confirmación de un peso mayor que 100 kg (RF-38): evita errores como 4600 en lugar de 46.00. */
+@Composable
+fun ConfirmarPesoAlto(peso: BigDecimal, onSi: () -> Unit, onCorregir: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCorregir,
+        title = { Text("¿El peso es correcto?") },
+        text = { Text("El peso de ${Formato.decimal(peso)} kg supera 100 kg. ¿Es correcto?") },
+        confirmButton = { TextButton(onClick = onSi) { Text("Sí, agregar", color = Azul, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onCorregir) { Text("Corregir", color = TintaSuave) } },
+        containerColor = Blanco,
+    )
+}
+
+/** Corrección del cultivo y la categoría (RF-37). El cultivo solo se cambia sin muestras ni castigo. */
+@Composable
+fun CorregirVentaDialogo(venta: Venta, onGuardar: (String, String) -> Unit, onCancelar: () -> Unit) {
+    var cultivo by remember { mutableStateOf(venta.cultivo) }
+    var categoria by remember { mutableStateOf(venta.categoria) }
+    val puedeCultivo = Reglas.puedeCambiarCultivo(venta)
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text("Cambiar cultivo o categoría") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Categoría", fontWeight = FontWeight.SemiBold)
+                Selector(CATEGORIAS, categoria, { categoria = it })
+                Text("Cultivo", fontWeight = FontWeight.SemiBold)
+                if (puedeCultivo) {
+                    CULTIVOS.chunked(2).forEach { fila -> Selector(fila, cultivo, { cultivo = it }) }
+                } else {
+                    Text("${venta.cultivo}. Elimine las muestras o el castigo para cambiar el cultivo.", color = TintaSuave, fontSize = 13.sp)
+                }
+                if (venta.registro != null || cultivo != venta.cultivo) {
+                    Text("Después revise el precio y vuelva a calcular: cada categoría y cada cultivo tienen su precio.",
+                        color = AzulOscuro, fontSize = 13.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onGuardar(cultivo, categoria) }, enabled = cultivo != venta.cultivo || categoria != venta.categoria) {
+                Text("Guardar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar", color = TintaSuave) } },
+        containerColor = Blanco,
     )
 }
 
@@ -265,8 +317,8 @@ fun Selector(opciones: List<String>, elegida: String, onElegir: (String) -> Unit
 
 /** Pasos de la venta según el cultivo: con muestras hay paso de castigo; si no, se pasa directo a calcular. */
 fun pasosDe(v: Venta): List<String> =
-    if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(v.bulto.tituloPlural, "Castigo", "Calcular")
-    else listOf(v.bulto.tituloPlural, "Calcular")
+    if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(v.tipoBulto.tituloPlural, "Castigo", "Calcular")
+    else listOf(v.tipoBulto.tituloPlural, "Calcular")
 
 /** Comparte texto por WhatsApp; si no está instalado, abre el menú normal de compartir. */
 fun compartirTexto(context: Context, texto: String) {

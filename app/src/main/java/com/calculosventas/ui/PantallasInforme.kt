@@ -44,20 +44,32 @@ import com.calculosventas.data.VentaGuardada
 fun PantallaInforme(vm: VentaViewModel) {
     val venta = vm.venta ?: return
     val r = venta.resultado
+    val calculada = vm.calculada
+    var corregir by remember { mutableStateOf(false) }
     PantallaBase(
         titulo = "Informe de venta #${venta.id}", onAtras = { vm.atras() },
         subtitulo = "Ingreso total · ${venta.cultivo} · ${venta.categoria} · ${venta.fecha.format(FECHA)}",
         abajo = {
-            BotonPrincipal("Compartir por WhatsApp", onClick = { vm.ir(Pantalla.COMPARTIR) })
+            if (calculada) {
+                BotonPrincipal("Compartir por WhatsApp", onClick = { vm.ir(Pantalla.COMPARTIR) })
+            } else {
+                BotonPrincipal("Recalcular", onClick = { vm.ir(Pantalla.RESUMEN) })
+            }
             BotonSecundario("Nueva venta", onClick = { vm.alInicio() })
         },
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (!calculada) {
+                Tarjeta(color = AzulClaro, borde = true) {
+                    Text("La venta cambió después de calcularla", fontWeight = FontWeight.SemiBold)
+                    Text("Toque «Recalcular» para actualizar el resultado antes de compartirlo o justificarlo.", fontSize = 13.sp, color = TintaSuave)
+                }
+            }
             Tarjeta(color = Azul) {
-                Text("Ingreso", color = Blanco, fontSize = 14.sp)
+                Text(if (calculada) "Ingreso" else "Ingreso (sin recalcular)", color = Blanco, fontSize = 14.sp)
                 Text(Formato.colones(r.ingreso), color = Blanco, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             }
-            BotonSecundario("Ver justificación del cálculo", onClick = { vm.ir(Pantalla.JUSTIFICACION) })
+            if (calculada) BotonSecundario("Ver justificación del cálculo", onClick = { vm.ir(Pantalla.JUSTIFICACION) })
             Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
                 Column {
                     val filas = buildList {
@@ -69,12 +81,13 @@ fun PantallaInforme(vm: VentaViewModel) {
                         when (venta.tipoCastigo) {
                             TipoCastigo.MUESTRAS -> {
                                 add("Kilos de muestra" to Formato.decimal(r.kilosMuestra))
-                                add("Kilos castigados" to Formato.decimal(r.kilosCastigados))
+                                add("Kilos castigados en muestras" to Formato.decimal(r.kilosCastigados))
                                 add("Porcentaje de castigo" to Formato.porcentaje(r.porcentajeCastigo))
+                                add("Kilos descontados" to Formato.decimal(r.kilosDescontados))
                             }
                             TipoCastigo.ACORDADO -> {
                                 add("Castigo acordado" to Formato.porcentaje(r.porcentajeCastigo))
-                                add("Kilos castigados" to Formato.decimal(r.kilosDescontados))
+                                add("Kilos descontados" to Formato.decimal(r.kilosDescontados))
                             }
                             TipoCastigo.NO_APLICA -> add("Castigo" to "No aplica")
                         }
@@ -90,20 +103,25 @@ fun PantallaInforme(vm: VentaViewModel) {
             }
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato(if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Peso real (${venta.bulto.plural} + muestras)" else "Peso real (${venta.bulto.plural})", "${Formato.decimal(r.pesoReal)} kg")
+                    Dato(if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Peso real (${venta.tipoBulto.plural} + muestras)" else "Peso real (${venta.tipoBulto.plural})", "${Formato.decimal(r.pesoReal)} kg")
                     Dato("Redondeo", "${Formato.conSigno(r.diferenciaRedondeo)} kg")
                 }
             }
-            TextButton(onClick = { vm.ir(Pantalla.SACOS) }) {
+            TextButton(onClick = { vm.ir(Pantalla.BULTOS) }) {
                 Text(
-                    if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Corregir ${venta.bulto.plural} o muestras" else "Corregir ${venta.bulto.plural}",
+                    if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Corregir ${venta.tipoBulto.plural} o muestras" else "Corregir ${venta.tipoBulto.plural}",
                     color = Azul,
                 )
             }
             TextButton(onClick = { vm.ir(Pantalla.RESUMEN) }) {
                 Text(if (venta.tipoCastigo == TipoCastigo.ACORDADO) "Cambiar precio o castigo" else "Cambiar precio", color = Azul)
             }
+            TextButton(onClick = { corregir = true }) { Text("Cambiar cultivo o categoría", color = Azul) }
         }
+    }
+    if (corregir) {
+        CorregirVentaDialogo(venta, onGuardar = { cultivo, categoria -> vm.corregir(cultivo, categoria); corregir = false },
+            onCancelar = { corregir = false })
     }
 }
 
@@ -161,7 +179,7 @@ fun PantallaHistorial(vm: VentaViewModel) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Venta #${v.id} · ${v.cultivo} · ${v.categoria}", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text("${v.fecha.format(FECHA)} · ${v.sacos.size} ${v.bulto.plural}", fontSize = 13.sp, color = TintaSuave)
+                            Text("${v.fecha.format(FECHA)} · ${v.bultos.size} ${v.tipoBulto.plural}", fontSize = 13.sp, color = TintaSuave)
                             Text(
                                 if (g.calculada) Formato.colones(v.resultado.ingreso) else "En curso (sin calcular)",
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (g.calculada) Azul else TintaSuave,
@@ -177,7 +195,7 @@ fun PantallaHistorial(vm: VentaViewModel) {
     }
     borrar?.let { g ->
         ConfirmarBorrar(
-            "Venta #${g.venta.id} de ${g.venta.cultivo} con todos sus ${g.venta.bulto.plural} y muestras. No se puede deshacer.",
+            "Venta #${g.venta.id} de ${g.venta.cultivo} con todos sus ${g.venta.tipoBulto.plural} y muestras. No se puede deshacer.",
             onSi = { vm.eliminarVenta(g.venta.id); borrar = null }, onNo = { borrar = null },
         )
     }
