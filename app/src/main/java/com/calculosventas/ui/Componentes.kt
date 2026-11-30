@@ -1,0 +1,250 @@
+package com.calculosventas.ui
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.calculosventas.core.Formato
+import java.math.BigDecimal
+
+/** Pantalla base: encabezado azul, contenido y (opcional) barra inferior con botones. */
+@Composable
+fun PantallaBase(
+    titulo: String,
+    onAtras: (() -> Unit)?,
+    paso: Int? = null,
+    subtitulo: String? = null,
+    abajo: (@Composable ColumnScope.() -> Unit)? = null,
+    contenido: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(Blanco)) {
+        Encabezado(titulo, onAtras, paso, subtitulo)
+        Column(Modifier.weight(1f).fillMaxWidth()) { contenido() }
+        if (abajo != null) {
+            HorizontalDivider(color = AzulBorde)
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) { abajo() }
+        }
+    }
+}
+
+@Composable
+fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?) {
+    Surface(color = Azul, contentColor = Blanco) {
+        Column(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onAtras != null) {
+                    IconButton(onClick = onAtras) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver", tint = Blanco)
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(titulo, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (subtitulo != null) {
+                Text(subtitulo, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp), color = Blanco.copy(alpha = 0.95f))
+            }
+            if (paso != null) Pasos(paso)
+        }
+    }
+}
+
+@Composable
+private fun Pasos(paso: Int) {
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("1 Sacos", "2 Castigo", "3 Calcular").forEachIndexed { i, nombre ->
+            val activo = i + 1 == paso
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().height(4.dp)
+                        .background(if (activo) Blanco else Blanco.copy(alpha = 0.35f), RoundedCornerShape(2.dp))
+                )
+                Text(nombre, fontSize = 12.sp, fontWeight = if (activo) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
+fun BotonPrincipal(texto: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) { Text(texto, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+}
+
+@Composable
+fun BotonSecundario(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onClick, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, Azul),
+        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
+    ) { Text(texto, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Azul) }
+}
+
+@Composable
+fun Tarjeta(
+    modifier: Modifier = Modifier,
+    color: Color = AzulClaro,
+    borde: Boolean = false,
+    contenido: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        color = color, shape = RoundedCornerShape(16.dp),
+        border = if (borde) BorderStroke(1.5.dp, AzulBorde) else null,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { contenido() }
+    }
+}
+
+@Composable
+fun Dato(etiqueta: String, valor: String, destacado: Boolean = false, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(etiqueta, fontSize = 13.sp, color = TintaSuave)
+        Text(valor, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (destacado) Azul else Tinta)
+    }
+}
+
+@Composable
+fun FilaDato(etiqueta: String, valor: String, fuerte: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(etiqueta, fontSize = 14.sp, color = TintaSuave, modifier = Modifier.weight(1f))
+        Text(valor, fontSize = 15.sp, fontWeight = if (fuerte) FontWeight.Bold else FontWeight.SemiBold, color = if (fuerte) Azul else Tinta)
+    }
+}
+
+/** Campo para pesos: teclado numérico, máximo 2 decimales. */
+@Composable
+fun CampoPeso(
+    valor: String,
+    onCambio: (String) -> Unit,
+    etiqueta: String,
+    permitirCero: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val valido = valor.isBlank() ||
+        (if (permitirCero) Formato.leerPesoOCero(valor) else Formato.leerPeso(valor)) != null
+    OutlinedTextField(
+        value = valor,
+        onValueChange = { nuevo -> onCambio(nuevo.filter { it.isDigit() || it == '.' || it == ',' }) },
+        label = { Text(etiqueta) },
+        singleLine = true,
+        isError = !valido,
+        supportingText = if (!valido) ({ Text("Número mayor que 0, máximo 2 decimales") }) else null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Diálogo de confirmación para borrar (evita perder datos por un toque accidental). */
+@Composable
+fun ConfirmarBorrar(texto: String, onSi: () -> Unit, onNo: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNo,
+        title = { Text("¿Eliminar?") },
+        text = { Text(texto) },
+        confirmButton = { TextButton(onClick = onSi) { Text("Eliminar", color = Azul, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = onNo) { Text("Cancelar", color = TintaSuave) } },
+        containerColor = Blanco,
+    )
+}
+
+/** Diálogo para editar un peso (y opcionalmente los kilos castigados). */
+@Composable
+fun EditarPesoDialogo(
+    titulo: String,
+    pesoInicial: BigDecimal,
+    castigoInicial: BigDecimal? = null,
+    onGuardar: (BigDecimal, BigDecimal?) -> Unit,
+    onCancelar: () -> Unit,
+) {
+    var peso by remember { mutableStateOf(pesoInicial.toPlainString()) }
+    var castigo by remember { mutableStateOf(castigoInicial?.toPlainString() ?: "") }
+    val p = Formato.leerPeso(peso)
+    val c = if (castigoInicial != null) Formato.leerPesoOCero(castigo) else null
+    val ok = p != null && (castigoInicial == null || (c != null && c <= p))
+    AlertDialog(
+        onDismissRequest = onCancelar,
+        title = { Text(titulo) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CampoPeso(peso, { peso = it }, "Peso real (kg)")
+                if (castigoInicial != null) CampoPeso(castigo, { castigo = it }, "Kilos castigados", permitirCero = true)
+                if (p != null) Text("Redondeo: ${Formato.entero(com.calculosventas.core.redondearKilos(p))} kg", color = TintaSuave)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (ok) onGuardar(p!!, c) }, enabled = ok) {
+                Text("Guardar", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onCancelar) { Text("Cancelar", color = TintaSuave) } },
+        containerColor = Blanco,
+    )
+}
+
+/** Comparte texto por WhatsApp; si no está instalado, abre el menú normal de compartir. */
+fun compartirTexto(context: Context, texto: String) {
+    val base = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, texto)
+    }
+    try {
+        context.startActivity(Intent(base).setPackage("com.whatsapp"))
+    } catch (_: ActivityNotFoundException) {
+        context.startActivity(Intent.createChooser(base, "Compartir con…"))
+    }
+}

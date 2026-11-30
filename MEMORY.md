@@ -1,0 +1,41 @@
+# MEMORY — Calculos_Ventas
+
+## Proyecto
+App móvil local (offline) para Android que apoya al productor en la venta de cultivos: tiquisque, ayote, camote y ñame. Cada cultivo se vende distinto, pero todos requieren registro trazable. El ñame se vende la semana siguiente al 2026-11-28; el camote usa la misma fórmula.
+
+## Flujo
+1. Seleccionar el cultivo.
+2. Lista de sacos: se ingresa solo el peso, el número de saco se asigna de la lista; editar/eliminar; se muestra invertida (último arriba). Kilos netos = sacos + muestras, todo redondeado.
+3. Lista de muestras de castigo: peso de cada saco de muestra y sus kilos castigados; editar/eliminar; último arriba.
+4. Fecha automática del sistema.
+5. Botón Calcular: genera el informe equivalente a la tabla "Ingresos por venta de fruto" del Excel.
+6. Compartir por WhatsApp: (a) informe en `.json` como texto, para respaldar y luego pasarlo al Excel en casa; (b) informe total simple con los datos de la tabla y la lista de sacos con sus pesos.
+
+## Fórmulas (Machote.xlsx, hoja Ingresos)
+- Porcentaje de castigo = kilos castigados × 100 / kilos de muestra
+- Kilos totales = kilos netos − kilos netos × porcentaje / 100
+- Ingreso = kilos totales × precio por kilo
+- Ejemplo: 800, 3684, 52.95, 2.9 → 5.4769 % (5.48), 3482.2323 kg (3 482.23), ₡2 785 785.84
+
+## Reglas de formato y redondeo
+- Máximo 2 decimales (ej. 45.34 kg), punto decimal; miles con espacios (2 567 000).
+- Cada saco guarda `peso` real y `redondeo`: parte decimal >= 0.50 sube, < 0.50 baja (34.42→34, 45→45, 23.67→24). Kilos netos = suma de redondeados; se registra la diferencia (ganado/perdido) por saco y total.
+- Cálculo interno con todos los decimales; 2 decimales al mostrar (por confirmar).
+
+## Diseño y módulos
+- Paleta de colores: solo azul y blanco.
+- Módulo de manual de usuario (explica la funcionalidad).
+- Justificación del cálculo POR VENTA: individual para cada venta, disponible solo después de Calcular (desde el Informe de la venta o Historial), con los números de esa venta (redondeo de sacos, % por muestra, kilos descontados, kilos totales, ingreso) y botón para enviarla por WhatsApp al comprador (Reporte.justificacion). Motivo: hay compradores oportunistas que hacen las cuentas a su favor; la justificación le da al productor con qué desmentirlos y cobrar lo justo. No hay justificación genérica en Inicio.
+
+## Por qué
+Trazabilidad al vender y respaldo de datos por WhatsApp antes de pasarlos al Excel.
+
+Detalle técnico y convenciones: ver CLAUDE.md.
+- **Muestras:** también guardan `peso` real y `redondeo`. El porcentaje de castigo se calcula SIEMPRE con el peso real (ej. 23.34 kg y 2.3 kg castigados → 2.3×100/23.34 = 9.85 %); a la lista general va el peso redondeado (23 kg). Las muestras SÍ se suman a los kilos netos (el comprador siempre las paga): kilos netos = sacos redondeados + muestras redondeadas.
+
+- Pantalla Compartir: primero el informe simple (el más usado, botón principal), después el JSON de respaldo (botón secundario), para no asustar a usuarios nuevos con datos técnicos.
+
+## Stack
+- **Stack decidido:** Kotlin (Android es la plataforma principal) con Jetpack Compose y SQLite local (SQLiteOpenHelper, sin Room/KSP para evitar problemas de versiones). Sin internet. Pantalla extra: historial de ventas (guardado local de ventas, sacos y muestras; tablas `ventas`, `sacos`, `muestras`).
+- **iPhone:** versión secundaria, posterior. Mantener la lógica de cálculo (redondeo, castigo, ingreso, formato de números) en un módulo Kotlin puro y sin dependencias de Android, para poder compartirla con iOS vía Kotlin Multiplatform.
+- La base local vive solo en el teléfono: el JSON por WhatsApp sigue siendo el respaldo.

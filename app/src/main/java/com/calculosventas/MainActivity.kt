@@ -1,0 +1,42 @@
+package com.calculosventas
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.calculosventas.ui.PantallaCastigo
+import com.calculosventas.ui.PantallaCompartir
+import com.calculosventas.ui.PantallaHistorial
+import com.calculosventas.ui.PantallaInforme
+import com.calculosventas.ui.PantallaInicio
+import com.calculosventas.ui.PantallaJustificacion
+import com.calculosventas.ui.PantallaManual
+import com.calculosventas.ui.PantallaResumen
+import com.calculosventas.ui.PantallaSacos
+import com.calculosventas.ui.TemaVentas
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            TemaVentas {
+                val vm: VentaViewModel = viewModel()
+                BackHandler(enabled = vm.pila.size > 1) { vm.atras() }
+                when (vm.pantalla) {
+                    Pantalla.INICIO -> PantallaInicio(vm)
+                    Pantalla.SACOS -> PantallaSacos(vm)
+                    Pantalla.CASTIGO -> PantallaCastigo(vm)
+                    Pantalla.RESUMEN -> PantallaResumen(vm)
+                    Pantalla.INFORME -> PantallaInforme(vm)
+                    Pantalla.COMPARTIR -> PantallaCompartir(vm)
+                    Pantalla.HISTORIAL -> PantallaHistorial(vm)
+                    Pantalla.MANUAL -> PantallaManual(vm)
+                    Pantalla.JUSTIFICACION -> PantallaJustificacion(vm)
+                }
+            }
+        }
+    }
+}

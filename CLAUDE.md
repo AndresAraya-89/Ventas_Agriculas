@@ -1,0 +1,67 @@
+# Calculos_Ventas
+
+App móvil **local (offline) para Android** que apoya al productor en la venta de cultivos: registra sacos, muestras y castigo, calcula el ingreso y comparte informes por WhatsApp.
+
+Archivos de referencia: `Machote.xlsx` (hoja "Ingresos", tabla "Ingresos por venta de fruto") y `PROMT.docx`.
+
+## Cultivos
+Tiquisque, ayote, camote y ñame. Cada uno tiene forma de venta distinta, pero todos requieren un registro trazable. Primer paso en la app: **seleccionar el cultivo**.
+Prioridad inmediata: **ñame** (venta la próxima semana); el **camote usa la misma fórmula**.
+
+## Modelo de la tabla Excel (fila 2 = atributos, fila 3 = ejemplo)
+| Col | Atributo | Cálculo |
+|---|---|---|
+| A | ID venta | consecutivo |
+| B | Precio (por kilo) | ingresado |
+| C | Kilos netos | suma de los pesos redondeados de sacos + muestras |
+| D | Kilos de muestra | suma del peso de los sacos de muestra |
+| E | Kilos castigados | suma de los kilos castigados de cada muestra |
+| F | Porcentaje de castigo | `E * 100 / D` |
+| G | Kilos totales | `C - C * F / 100` |
+| H | Ingreso | `G * B` |
+| I | Fecha | automática del sistema |
+
+Ejemplo de verificación: precio 800, netos 3684, muestra 52.95, castigados 2.9 → % = 5.4769 (se muestra 5.48), kilos totales = 3482.2323 (se muestra 3 482.23), ingreso = 2 785 785.84.
+
+## Requisitos funcionales
+1. **Sacos**: agregar ingresando solo el peso real (el redondeo se calcula solo); el número de saco se asigna de la lista. Editar y eliminar. La lista se muestra **invertida** (último registro arriba). Kilos netos = sumatoria de los pesos redondeados.
+2. **Castigo**: lista de muestras (peso del saco de muestra + kilos castigados de cada una), mismo comportamiento de lista (editar/eliminar, último arriba). Se suman a la lista general.
+3. **Fecha** tomada automáticamente del sistema.
+4. Botón **Calcular**: genera el informe equivalente a la fila de la tabla Excel.
+5. **Compartir por WhatsApp (JSON)**: el informe se envía como texto `.json` para no perder datos y luego pasarlo al Excel en casa.
+6. **Informe total simple** compartible por WhatsApp: datos de la tabla de Excel + lista de sacos con sus pesos.
+
+## Convenciones
+- Idioma de UI y código de dominio: español (Costa Rica); números con decimales, moneda en colones.
+- Todo local: sin backend ni cuenta; persistencia en el dispositivo.
+- Usar los nombres de atributos del Excel en el JSON para facilitar la importación.
+
+## Reglas de datos y formato
+1. **Decimales:** máximo 2 dígitos decimales en pesos y kilos (ej. 45.34 kg). Separador decimal: punto.
+2. **Miles:** separar con espacios (ej. 2 567 000; ₡2 785 785.84).
+3. **Redondeo de sacos:** cada saco guarda dos campos, `peso` (real) y `redondeo` (entero). Si la parte decimal es >= 0.50 sube al entero siguiente; si es < 0.50 baja. Ej.: 34.42 → 34, 45 → 45, 23.67 → 24. Los kilos netos suman los pesos **redondeados** (coincide con el Excel, que usa enteros). Se muestra también el peso real total y la diferencia (+ ganado / − perdido por el redondeo), por saco y en total, para llevar el registro de la suerte del redondeo.
+3b. **Muestras:** también guardan `peso` real y `redondeo`. El porcentaje de castigo se calcula SIEMPRE con el peso real (ej. 23.34 kg y 2.3 kg castigados → 2.3×100/23.34 = 9.85 %); a la lista general va el peso redondeado (23 kg). Las muestras SÍ se suman a los kilos netos (el comprador siempre las paga): kilos netos = sacos redondeados + muestras redondeadas.
+4. Los cálculos internos conservan todos los decimales; el redondeo a 2 decimales es solo de visualización/entrada (pendiente confirmar con el usuario).
+5. El JSON de sacos incluye `peso` y `redondeo`, además de `peso_real_sacos` en el informe.
+
+## Diseño
+- Paleta de colores: **azul y blanco** únicamente (fondo blanco, azul como color primario/acentos, tonos de azul claro para superficies y estados). Evitar otros colores de marca; usar solo variantes de azul y neutros para texto.
+
+## Módulos adicionales
+- **Manual de usuario**: módulo dentro de la app que explica paso a paso la funcionalidad del sistema (elegir cultivo, agregar/editar/eliminar sacos, registrar muestras y castigo, calcular, compartir por WhatsApp en JSON y como informe simple).
+- **Justificación del cálculo matemático**: Justificación del cálculo POR VENTA: individual para cada venta, disponible solo después de Calcular (desde el Informe de la venta o Historial), con los números de esa venta (redondeo de sacos, % por muestra, kilos descontados, kilos totales, ingreso) y botón para enviarla por WhatsApp al comprador (Reporte.justificacion). Motivo: hay compradores oportunistas que hacen las cuentas a su favor; la justificación le da al productor con qué desmentirlos y cobrar lo justo. No hay justificación genérica en Inicio.
+
+- Pantalla Compartir: primero el informe simple (el más usado, botón principal), después el JSON de respaldo (botón secundario), para no asustar a usuarios nuevos con datos técnicos.
+
+## Stack
+- **Stack decidido:** Kotlin (Android es la plataforma principal) con Jetpack Compose y SQLite local (SQLiteOpenHelper, sin Room/KSP para evitar problemas de versiones). Sin internet. Pantalla extra: historial de ventas (guardado local de ventas, sacos y muestras; tablas `ventas`, `sacos`, `muestras`).
+- **iPhone:** versión secundaria, posterior. Mantener la lógica de cálculo (redondeo, castigo, ingreso, formato de números) en un módulo Kotlin puro y sin dependencias de Android, para poder compartirla con iOS vía Kotlin Multiplatform.
+- La base local vive solo en el teléfono: el JSON por WhatsApp sigue siendo el respaldo.
+
+## Estructura y comandos
+- `core/`: módulo Kotlin puro (JVM) con cálculo, formato y reportes (`Calculo.kt`, `Formato.kt`, `Reporte.kt`). Usa `BigDecimal`: se calcula con precisión completa y se redondea a 2 decimales solo al mostrar/exportar.
+- `app/`: app Android (Jetpack Compose + SQLite). `data/VentasDb.kt` (tablas ventas/sacos/muestras, números como TEXT), `VentaViewModel.kt` (navegación por pila de `Pantalla`), `ui/` (pantallas). Cada cambio se guarda al instante en la BD.
+- compileSdk 37 / minSdk 26. Compose BOM 2026.09.00 (la 2026.11.01 exige compileSdk 37.1, no instalado).
+- APK debug: `.\gradlew.bat :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
+- Versiones: Gradle 9.9.3, Kotlin 2.4.21, AGP 9.5.x. Usar el JDK de Android Studio (`C:\Program Files\Android\Android Studio\jbr`, Java 25).
+- Pruebas del cálculo: `$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"; .\gradlew.bat :core:test`

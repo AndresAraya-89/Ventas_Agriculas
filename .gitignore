@@ -1,0 +1,32 @@
+# Gradle / Kotlin
+.gradle/
+build/
+*/build/
+.kotlin/
+bin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Configuración local (ruta del SDK de esta computadora)
+local.properties
+
+# Archivos generados / firmas
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Documentos del negocio que no van al repositorio
+Machote.xlsx
+*.xlsx
+~$*
