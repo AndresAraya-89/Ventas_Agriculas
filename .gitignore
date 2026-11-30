@@ -20,6 +20,8 @@ local.properties
 *.aab
 *.keystore
 *.jks
+# Contraseñas de la llave de firma (solo en la computadora del autor)
+keystore.properties
 
 # Sistema operativo
 .DS_Store

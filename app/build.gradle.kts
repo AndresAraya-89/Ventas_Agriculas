@@ -1,3 +1,11 @@
+import java.util.Properties
+
+// Llave de firma: se lee de keystore.properties (fuera de git). Sin ese archivo, la versión
+// release se compila sin firmar y solo se puede instalar la versión de prueba (debug).
+val firma = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,9 +23,21 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        if (!firma.isEmpty) {
+            create("release") {
+                storeFile = file(firma.getProperty("storeFile"))
+                storePassword = firma.getProperty("storePassword")
+                keyAlias = firma.getProperty("keyAlias")
+                keyPassword = firma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (!firma.isEmpty) signingConfig = signingConfigs.getByName("release")
         }
     }
 
