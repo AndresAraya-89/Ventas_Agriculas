@@ -47,6 +47,8 @@ data class ResultadoVenta(
     val kilosMuestra: BigDecimal,
     val kilosCastigados: BigDecimal,
     val porcentajeCastigo: BigDecimal,
+    /** kilosNetos × % castigo: los kilos que se rebajan. */
+    val kilosDescontados: BigDecimal,
     val kilosTotales: BigDecimal,
     val ingreso: BigDecimal,
 )
@@ -66,11 +68,30 @@ object CalculoVenta {
         val porcentaje = if (kilosMuestra.signum() == 0) BigDecimal.ZERO
         else kilosCastigados.multiply(CIEN).divide(kilosMuestra, MC)
 
+        return armar(precioPorKilo, kilosNetos, pesoReal, kilosMuestra, kilosCastigados, porcentaje)
+    }
+
+    /**
+     * Cálculo con un % de castigo ya conocido (tiquisque: acordado con el comprador;
+     * ayote: 0 %). No hay muestras: los kilos netos son solo los bultos redondeados.
+     */
+    fun calcularConPorcentaje(precioPorKilo: BigDecimal, sacos: List<Saco>, porcentaje: BigDecimal): ResultadoVenta {
+        require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
+        require(porcentaje.signum() >= 0 && porcentaje <= CIEN) { "El castigo debe estar entre 0 y 100 %" }
+        val kilosNetos = sacos.sumOf { it.redondeo }
+        val pesoReal = sacos.sumOf { it.pesoReal }
+        return armar(precioPorKilo, kilosNetos, pesoReal, BigDecimal.ZERO, BigDecimal.ZERO, porcentaje)
+    }
+
+    private fun armar(
+        precioPorKilo: BigDecimal, kilosNetos: BigDecimal, pesoReal: BigDecimal,
+        kilosMuestra: BigDecimal, kilosCastigados: BigDecimal, porcentaje: BigDecimal,
+    ): ResultadoVenta {
         // Excel: G = C - C * F%
-        val kilosTotales = kilosNetos - kilosNetos.multiply(porcentaje).divide(CIEN, MC)
+        val descontados = kilosNetos.multiply(porcentaje).divide(CIEN, MC)
+        val kilosTotales = kilosNetos - descontados
         // Excel: H = G * B
         val ingreso = kilosTotales.multiply(precioPorKilo, MC)
-
         return ResultadoVenta(
             precioPorKilo = precioPorKilo,
             kilosNetos = kilosNetos,
@@ -79,6 +100,7 @@ object CalculoVenta {
             kilosMuestra = kilosMuestra,
             kilosCastigados = kilosCastigados,
             porcentajeCastigo = porcentaje,
+            kilosDescontados = descontados,
             kilosTotales = kilosTotales,
             ingreso = ingreso,
         )

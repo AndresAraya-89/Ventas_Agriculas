@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import com.calculosventas.core.CATEGORIAS
 import com.calculosventas.core.Venta
 import com.calculosventas.data.VentaGuardada
 import com.calculosventas.data.VentasDb
@@ -30,6 +31,7 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var cultivoElegido by mutableStateOf("Ñame")
+    var categoriaElegida by mutableStateOf(CATEGORIAS.first())
 
     // ---------- Navegación ----------
 
@@ -52,7 +54,7 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Ventas ----------
 
     fun nuevaVenta() {
-        val id = db.crearVenta(cultivoElegido, LocalDate.now())
+        val id = db.crearVenta(cultivoElegido, categoriaElegida, LocalDate.now())
         actual = db.cargar(id)
         pila = listOf(Pantalla.INICIO, Pantalla.SACOS)
     }
@@ -84,8 +86,12 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
         conVenta { db.editarMuestra(it, numero, peso, castigados) }
     fun eliminarMuestra(numero: Int) = conVenta { db.eliminarMuestra(it, numero) }
 
-    fun calcular(precio: BigDecimal) {
-        conVenta { db.guardarPrecio(it, precio, calculada = true) }
+    /**
+     * Guarda las condiciones y calcula. [precioQuintal] solo para tiquisque por quintal;
+     * [castigoAcordado] solo para tiquisque.
+     */
+    fun calcular(precioKilo: BigDecimal?, precioQuintal: BigDecimal?, castigoAcordado: BigDecimal?) {
+        conVenta { db.guardarCondiciones(it, precioKilo, precioQuintal, castigoAcordado, calculada = true) }
         ir(Pantalla.INFORME)
     }
 }

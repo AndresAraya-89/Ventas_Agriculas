@@ -94,16 +94,16 @@ class ReporteTest {
 
     @Test fun informeSimpleListaSacos() {
         val t = Reporte.informeSimple(venta)
-        assertTrue(t.contains("VENTA #1 · ÑAME · 28/11/2026"))
+        assertTrue(t.contains("VENTA #1 · ÑAME · PRIMERA · 28/11/2026"))
         assertTrue(t.contains("Saco 1: 61.62 → 62 kg"))
         assertTrue(t.contains("Muestra 1: 23.34 → 23 kg · castigo 2.30 kg"))
     }
 
     @Test fun justificacionUsaLosNumerosDeLaVenta() {
         val t = Reporte.justificacion(venta)
-        assertTrue(t.contains("Venta #1 · Ñame · 28/11/2026"))
+        assertTrue(t.contains("Venta #1 · Ñame de primera · 28/11/2026"))
         assertTrue(t.contains("Sacos (2): 123 kg (peso real 123.02)"))
-        assertTrue(t.contains("Kilos netos = 123 + 23 = 146 kg"))
+        assertTrue(t.contains("123 + 23 = 146 kg"))
         assertTrue(t.contains("Muestra 1: 2.30 de 23.34 kg = 9.85 %"))
         assertTrue(t.contains("146 × 9.85 % = 14.39 kg"))
     }
@@ -119,5 +119,95 @@ class ReporteTest {
         assertTrue(t.contains("Caja 1: 61.62 → 62 kg"))
         assertTrue(Reporte.json(ayote).contains(""""bulto": "caja""""))
         assertTrue(Reporte.justificacion(ayote).contains("Cada caja se redondea"))
+    }
+}
+
+class CultivosTest {
+    private val fecha = LocalDate.of(2026, 11, 29)
+    /** 10 sacos de 46.00 kg = 460 kg = 10 quintales. */
+    private val diezQuintales = (1..10).map { Saco(it, bd("46.00")) }
+
+    @Test fun reglasPorCultivo() {
+        assertEquals(TipoCastigo.MUESTRAS, Reglas.castigoDe("Ñame"))
+        assertEquals(TipoCastigo.MUESTRAS, Reglas.castigoDe("Camote"))
+        assertEquals(TipoCastigo.NO_APLICA, Reglas.castigoDe("Ayote"))
+        assertEquals(TipoCastigo.ACORDADO, Reglas.castigoDe("Tiquisque"))
+        assertTrue(Reglas.permiteQuintal("Tiquisque"))
+        assertTrue(!Reglas.permiteQuintal("Ñame"))
+    }
+
+    @Test fun tiquisquePorQuintalConCastigoAcordado() {
+        val v = Venta(5, "Tiquisque", fecha, BigDecimal.ZERO, diezQuintales, emptyList(),
+            precioQuintal = bd("100000"), castigoAcordado = bd("5"), categoria = "Segunda")
+        val r = v.resultado
+        assertEquals("₡2 173.91", Formato.colones(r.precioPorKilo)) // 100 000 ÷ 46
+        assertEquals("460", Formato.entero(r.kilosNetos))
+        assertEquals("23.00", Formato.decimal(r.kilosDescontados))
+        assertEquals("437.00", Formato.decimal(r.kilosTotales))
+        assertEquals("₡950 000.00", Formato.colones(r.ingreso)) // 9.5 quintales × ₡100 000
+        val j = Reporte.justificacion(v)
+        assertTrue(j.contains("₡100 000.00 ÷ 46 = ₡2 173.91"))
+        assertTrue(j.contains("437.00 kg ÷ 46 = 9.50 quintales"))
+        assertTrue(Reporte.informeSimple(v).contains("Castigo acordado: 5.00 %"))
+        assertTrue(Reporte.json(v).contains(""""precio_quintal": 100000"""))
+        assertTrue(Reporte.json(v).contains(""""categoria": "Segunda""""))
+        assertTrue(Reporte.informeSimple(v).contains("TIQUISQUE · SEGUNDA"))
+    }
+
+    @Test fun tiquisquePorKilo() {
+        val v = Venta(6, "Tiquisque", fecha, bd("2000"), diezQuintales, emptyList(), castigoAcordado = bd("5"))
+        assertEquals("₡874 000.00", Formato.colones(v.resultado.ingreso)) // 437 × 2 000
+        assertTrue(Reporte.json(v).contains(""""precio_quintal": null"""))
+    }
+
+    @Test fun ayoteSinCastigo() {
+        // Aunque hubiera muestras guardadas, el ayote no lleva castigo.
+        val v = Venta(7, "Ayote", fecha, bd("500"), listOf(Saco(1, bd("20.60")), Saco(2, bd("19.30"))),
+            listOf(Muestra(1, bd("20"), bd("2"))))
+        val r = v.resultado
+        assertEquals("40", Formato.entero(r.kilosNetos)) // 21 + 19
+        assertEquals("0.00 %", Formato.porcentaje(r.porcentajeCastigo))
+        assertEquals("₡20 000.00", Formato.colones(r.ingreso))
+        assertTrue(Reporte.informeSimple(v).contains("Castigo: no aplica"))
+        assertTrue(!Reporte.informeSimple(v).contains("Muestra 1"))
+    }
+
+    @Test fun camoteIgualQueNameEnCajas() {
+        val m = listOf(Muestra(1, bd("23.34"), bd("2.3")))
+        val s = listOf(Saco(1, bd("61.62")), Saco(2, bd("61.40")))
+        val name = Venta(1, "Ñame", fecha, bd("800"), s, m).resultado
+        val camote = Venta(2, "Camote", fecha, bd("800"), s, m)
+        assertEquals(name.ingreso, camote.resultado.ingreso)
+        assertEquals(Bulto.CAJA, camote.bulto)
+    }
+
+    @Test fun justificacionSeAdaptaAlCultivo() {
+        val s = listOf(Saco(1, bd("46.00")))
+        val m = listOf(Muestra(1, bd("23.34"), bd("2.3")))
+        fun titulos(v: Venta) = Reporte.pasosJustificacion(v).map { it.titulo }
+
+        assertEquals(
+            listOf("Kilos netos: sacos + muestras", "Porcentaje de castigo", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
+            titulos(Venta(1, "Ñame", fecha, bd("800"), s, m)),
+        )
+        assertEquals(
+            listOf("Kilos netos: cajas + muestras", "Porcentaje de castigo", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
+            titulos(Venta(2, "Camote", fecha, bd("800"), s, m)),
+        )
+        assertEquals(
+            listOf("Kilos netos: cajas", "Kilos totales a pagar", "Ingreso"),
+            titulos(Venta(3, "Ayote", fecha, bd("125"), s, m)),
+        )
+        assertEquals(
+            listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Precio por kilo", "Ingreso"),
+            titulos(Venta(4, "Tiquisque", fecha, BigDecimal.ZERO, s, emptyList(), bd("100000"), bd("5"))),
+        )
+        assertEquals(
+            listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
+            titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"))),
+        )
+        assertTrue(Reporte.justificacion(Venta(3, "Ayote", fecha, bd("125"), s, m)).contains("No aplica castigo"))
+        assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, BigDecimal.ZERO, s, emptyList(), bd("100000"), bd("5")))
+            .contains("lo indicó el comprador"))
     }
 }

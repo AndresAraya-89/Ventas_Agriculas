@@ -18,7 +18,7 @@ data class VentaGuardada(val venta: Venta, val calculada: Boolean)
  * para conservar exactamente lo que escribió el usuario (BigDecimal).
  * Cada cambio se guarda al momento, así no se pierde nada si se cierra la app.
  */
-class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 1) {
+class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 2) {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -31,7 +31,10 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 cultivo TEXT NOT NULL,
                 fecha TEXT NOT NULL,
                 precio TEXT NOT NULL DEFAULT '0',
-                calculada INTEGER NOT NULL DEFAULT 0
+                calculada INTEGER NOT NULL DEFAULT 0,
+                precio_quintal TEXT,
+                castigo_acordado TEXT,
+                categoria TEXT NOT NULL DEFAULT 'Primera'
             )"""
         )
         db.execSQL(
@@ -56,20 +59,33 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Versión 1: aún no hay migraciones. Nunca borrar datos del usuario aquí.
+        // Nunca borrar datos del usuario aquí: solo agregar columnas.
+        if (oldVersion < 2) {
+            // v2: tiquisque con precio por quintal y % de castigo acordado.
+            db.execSQL("ALTER TABLE ventas ADD COLUMN precio_quintal TEXT")
+            db.execSQL("ALTER TABLE ventas ADD COLUMN castigo_acordado TEXT")
+            // v2: categoría del producto (Primera, Segunda, Tercera).
+            db.execSQL("ALTER TABLE ventas ADD COLUMN categoria TEXT NOT NULL DEFAULT 'Primera'")
+        }
     }
 
     // ---------- Ventas ----------
 
-    fun crearVenta(cultivo: String, fecha: LocalDate): Long =
+    fun crearVenta(cultivo: String, categoria: String, fecha: LocalDate): Long =
         writableDatabase.insertOrThrow("ventas", null, ContentValues().apply {
             put("cultivo", cultivo)
+            put("categoria", categoria)
             put("fecha", fecha.toString())
         })
 
-    fun guardarPrecio(ventaId: Long, precio: BigDecimal, calculada: Boolean) {
+    /** Guarda las condiciones de la venta y la marca como calculada. */
+    fun guardarCondiciones(
+        ventaId: Long, precioKilo: BigDecimal?, precioQuintal: BigDecimal?, castigoAcordado: BigDecimal?, calculada: Boolean,
+    ) {
         writableDatabase.update("ventas", ContentValues().apply {
-            put("precio", precio.toPlainString())
+            if (precioKilo != null) put("precio", precioKilo.toPlainString())
+            if (precioQuintal != null) put("precio_quintal", precioQuintal.toPlainString()) else putNull("precio_quintal")
+            if (castigoAcordado != null) put("castigo_acordado", castigoAcordado.toPlainString()) else putNull("castigo_acordado")
             put("calculada", if (calculada) 1 else 0)
         }, "id = ?", arrayOf(ventaId.toString()))
     }
@@ -80,7 +96,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
 
     fun cargar(ventaId: Long): VentaGuardada? {
         val db = readableDatabase
-        db.rawQuery("SELECT cultivo, fecha, precio, calculada FROM ventas WHERE id = ?", arrayOf(ventaId.toString())).use { c ->
+        db.rawQuery("SELECT cultivo, fecha, precio, calculada, precio_quintal, castigo_acordado, categoria FROM ventas WHERE id = ?", arrayOf(ventaId.toString())).use { c ->
             if (!c.moveToFirst()) return null
             val venta = Venta(
                 id = ventaId,
@@ -89,6 +105,9 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 precioPorKilo = BigDecimal(c.getString(2)),
                 sacos = sacos(db, ventaId),
                 muestras = muestras(db, ventaId),
+                precioQuintal = c.getString(4)?.let { BigDecimal(it) },
+                castigoAcordado = c.getString(5)?.let { BigDecimal(it) },
+                categoria = c.getString(6),
             )
             return VentaGuardada(venta, c.getInt(3) == 1)
         }

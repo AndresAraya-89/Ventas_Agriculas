@@ -65,4 +65,15 @@ Ejemplo de verificación: precio 800, netos 3684, muestra 52.95, castigados 2.9 
 - APK debug: `.\gradlew.bat :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
 - Versiones: Gradle 9.9.3, Kotlin 2.4.21, AGP 9.5.x. Usar el JDK de Android Studio (`C:\Program Files\Android\Android Studio\jbr`, Java 25).
 - Pruebas del cálculo: `$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"; .\gradlew.bat :core:test`
-- **Bulto según cultivo:** el bulto es el conjunto que contiene los kilos del producto y siempre tiene un peso en kilos. Ñame y tiquisque se entregan en **sacos**; ayote y camote en **cajas**. El cálculo es el mismo; solo cambia el nombre en pantallas, informes y justificación (`Bulto.de(cultivo)` en core). En el JSON: clave `"bulto"` (saco/caja) y lista `"bultos"`. En documentos generales (README) decir "bulto" y no nombrar los productos.
+- **Bulto según cultivo:** el bulto es el conjunto que contiene los kilos del producto y siempre tiene un peso en kilos. Ñame y tiquisque se entregan en **sacos**; ayote y camote en **cajas**. El nombre del bulto cambia en pantallas, informes y justificación (`Bulto.de(cultivo)` en core). En el JSON: clave `"bulto"` (saco/caja) y lista `"bultos"`. En documentos generales (README) decir "bulto" y no nombrar los productos.
+- **Reglas por cultivo** (`Reglas` en core/Cultivo.kt):
+  | Cultivo | Bulto | Castigo | Precio |
+  |---|---|---|---|
+  | Ñame | sacos | por muestras (peso real) | por kilo |
+  | Camote | cajas | por muestras (igual que ñame) | por kilo |
+  | Ayote | cajas | NO aplica (selección manual al pesar) | precio base por kilo |
+  | Tiquisque | sacos | % acordado que dice el comprador (ej. 5 %), sin muestras | por quintal (46 kg) o por kilo; precio kilo = quintal ÷ 46 con todos los decimales |
+  Sin muestras (ayote, tiquisque) los kilos netos son solo los bultos; los pasos son "1 Bultos · 2 Calcular".
+- **Categoría** de cada venta: Primera, Segunda o Tercera (se elige al iniciar). Justifica el precio (ej. tiquisque primera ₡100 000/qq, segunda ₡80 000; ayote primera ₡125/kg, segunda ₡50). Una venta = una categoría; si la entrega trae varias, se registra una venta por categoría.
+- BD SQLite versión 2: columnas `precio_quintal`, `castigo_acordado`, `categoria` (migración con ALTER TABLE, sin borrar datos). JSON agrega `categoria`, `castigo`, `precio_quintal`, `kilos_descontados`.
+- **Justificación adaptada al cultivo:** cada venta tiene su propia justificación y sus pasos cambian según las reglas del cultivo (`Reporte.pasosJustificacion`): ñame/camote = netos (bultos + muestras) → % por muestra → descontados → totales → ingreso; ayote = netos → totales sin castigo → ingreso; tiquisque = netos → descontados con % acordado → totales → [precio kilo = quintal ÷ 46] → ingreso (con comprobación en quintales). La misma lista alimenta la pantalla y el texto de WhatsApp.

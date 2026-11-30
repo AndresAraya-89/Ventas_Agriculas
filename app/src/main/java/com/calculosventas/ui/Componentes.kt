@@ -44,9 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculosventas.core.Formato
+import com.calculosventas.core.TipoCastigo
+import com.calculosventas.core.Venta
 import java.math.BigDecimal
 
 /** Pantalla base: encabezado azul, contenido y (opcional) barra inferior con botones. */
@@ -56,13 +59,13 @@ fun PantallaBase(
     onAtras: (() -> Unit)?,
     paso: Int? = null,
     subtitulo: String? = null,
-    /** Nombre del primer paso: "Sacos" o "Cajas" según el cultivo. */
-    pasoUno: String = "Bultos",
+    /** Nombres de los pasos de la venta (dependen del cultivo, ver [pasosDe]). */
+    pasos: List<String> = emptyList(),
     abajo: (@Composable ColumnScope.() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Blanco)) {
-        Encabezado(titulo, onAtras, paso, subtitulo, pasoUno)
+        Encabezado(titulo, onAtras, paso, subtitulo, pasos)
         Column(Modifier.weight(1f).fillMaxWidth()) { contenido() }
         if (abajo != null) {
             HorizontalDivider(color = AzulBorde)
@@ -75,7 +78,7 @@ fun PantallaBase(
 }
 
 @Composable
-fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?, pasoUno: String = "Bultos") {
+fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?, pasos: List<String> = emptyList()) {
     Surface(color = Azul, contentColor = Blanco) {
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
@@ -94,15 +97,15 @@ fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: St
             if (subtitulo != null) {
                 Text(subtitulo, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp), color = Blanco.copy(alpha = 0.95f))
             }
-            if (paso != null) Pasos(paso, pasoUno)
+            if (paso != null && pasos.isNotEmpty()) Pasos(paso, pasos)
         }
     }
 }
 
 @Composable
-private fun Pasos(paso: Int, pasoUno: String) {
+private fun Pasos(paso: Int, pasos: List<String>) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("1 $pasoUno", "2 Castigo", "3 Calcular").forEachIndexed { i, nombre ->
+        pasos.forEachIndexed { i, paso0 -> val nombre = "${i + 1} $paso0"
             val activo = i + 1 == paso
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(
@@ -237,6 +240,33 @@ fun EditarPesoDialogo(
         containerColor = Blanco,
     )
 }
+
+/** Botones para elegir una opción (categoría, tipo de precio). La elegida queda en azul. */
+@Composable
+fun Selector(opciones: List<String>, elegida: String, onElegir: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        opciones.forEach { o ->
+            val sel = o == elegida
+            Surface(
+                onClick = { onElegir(o) },
+                color = if (sel) Azul else Blanco,
+                contentColor = if (sel) Blanco else Tinta,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.5.dp, if (sel) Azul else AzulBorde),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)) {
+                    Text(o, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+/** Pasos de la venta según el cultivo: con muestras hay paso de castigo; si no, se pasa directo a calcular. */
+fun pasosDe(v: Venta): List<String> =
+    if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(v.bulto.tituloPlural, "Castigo", "Calcular")
+    else listOf(v.bulto.tituloPlural, "Calcular")
 
 /** Comparte texto por WhatsApp; si no está instalado, abre el menú normal de compartir. */
 fun compartirTexto(context: Context, texto: String) {

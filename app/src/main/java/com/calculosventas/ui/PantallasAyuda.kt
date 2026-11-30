@@ -52,11 +52,11 @@ private fun Paso(n: Int, titulo: String, texto: String, formula: String? = null)
 fun PantallaManual(vm: VentaViewModel) {
     PantallaBase(titulo = "Manual de usuario", onAtras = { vm.atras() }, subtitulo = "Cómo registrar una venta, sin internet.") {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Paso(1, "Elija el cultivo", "Toque Tiquisque, Ayote, Camote o Ñame e inicie la venta. La fecha se pone sola.")
+            Paso(1, "Elija el cultivo y la categoría", "Toque Tiquisque, Ayote, Camote o Ñame y elija Primera, Segunda o Tercera: cada categoría tiene su precio. Si la entrega trae varias categorías, haga una venta por cada una. La fecha se pone sola.")
             Paso(2, "Registre los bultos", "Ñame y tiquisque se entregan en sacos; ayote y camote en cajas. Escriba solo el peso real de cada uno (máximo 2 decimales) y toque Agregar. El número se asigna solo. Cada bulto se redondea: desde 0.50 sube al kilo siguiente; menos de 0.50 baja.")
             Paso(3, "Corrija si hace falta", "Con el lápiz edita un saco o caja y con el bote lo elimina (pide confirmación). El último siempre aparece arriba.")
-            Paso(4, "Registre las muestras", "Anote el peso real de cada muestra y los kilos castigados. El % de castigo usa el peso real; la muestra se suma redondeada a los kilos netos porque también se paga.")
-            Paso(5, "Ponga el precio y calcule", "Escriba el precio por kilo y toque Calcular para ver el informe.")
+            Paso(4, "El castigo según el cultivo", "Ñame y camote: anote el peso real de cada muestra y los kilos castigados; el % usa el peso real y la muestra se suma a los kilos netos porque también se paga. Tiquisque: escriba el % de castigo que le indicó el comprador. Ayote: no lleva castigo porque se selecciona a mano al pesar.")
+            Paso(5, "Ponga el precio y calcule", "Escriba el precio por kilo de la categoría. En tiquisque puede escribir el precio del quintal (46 kg) y la app saca el precio por kilo (ej. ₡100 000 ÷ 46). Toque Calcular para ver el informe.")
             Paso(6, "Comparta el informe", "Envíe el informe simple por WhatsApp y el JSON como respaldo para el Excel en casa. Si el comprador discute las cuentas, abra la Justificación de esa venta y envíesela: muestra cada paso con los números de la venta.")
             Paso(7, "Consulte el historial", "Todo se guarda en el teléfono al momento. Desde Inicio › Historial puede abrir, volver a compartir o eliminar ventas.")
         }
@@ -81,40 +81,21 @@ fun PantallaJustificacion(vm: VentaViewModel) {
     }
     val v = g.venta
     val r = v.resultado
-    val descontados = r.kilosNetos - r.kilosTotales
-    val sacosRed = v.sacos.fold(BigDecimal.ZERO) { a, s -> a + s.redondeo }
-    val muestrasRed = v.muestras.fold(BigDecimal.ZERO) { a, m -> a + m.redondeo }
+    val pasos = Reporte.pasosJustificacion(v)
     val f = Formato
-    val b = v.bulto
     val context = LocalContext.current
 
     PantallaBase(
         titulo = "Justificación venta #${v.id}", onAtras = { vm.atras() },
-        subtitulo = "${v.cultivo} · ${v.fecha.format(FECHA)} · para mostrar al comprador",
+        subtitulo = "${v.cultivo} · ${v.categoria} · ${v.fecha.format(FECHA)} · para mostrar al comprador",
         abajo = {
             BotonPrincipal("Enviar justificación por WhatsApp", onClick = { compartirTexto(context, Reporte.justificacion(v)) })
         },
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Paso(1, "Kilos netos: ${b.plural} + muestras",
-                "Cada ${b.singular} se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja. " +
-                    "${v.sacos.size} ${b.plural} = ${f.entero(sacosRed)} kg y ${v.muestras.size} muestras = ${f.entero(muestrasRed)} kg. " +
-                    "Peso real ${f.decimal(r.pesoReal)} kg; redondeo ${f.conSigno(r.diferenciaRedondeo)} kg.",
-                "${f.entero(sacosRed)} + ${f.entero(muestrasRed)} = ${f.entero(r.kilosNetos)} kg")
-            Paso(2, "Porcentaje de castigo",
-                if (v.muestras.isEmpty()) "No se tomaron muestras, por eso no hay castigo."
-                else "Se usa el peso REAL de las muestras. Detalle por muestra:\n" +
-                    v.muestras.joinToString("\n") {
-                        "Muestra ${it.numero}: ${f.decimal(it.kilosCastigados)} de ${f.decimal(it.pesoReal)} kg = ${f.porcentaje(it.porcentajeCastigo)}"
-                    },
-                "${f.decimal(r.kilosCastigados)} ÷ ${f.decimal(r.kilosMuestra)} × 100 = ${f.porcentaje(r.porcentajeCastigo)}")
-            Paso(3, "Kilos que se descuentan",
-                "El porcentaje se aplica a los kilos netos, que incluyen las muestras porque también se pagan.",
-                "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(descontados)} kg")
-            Paso(4, "Kilos totales a pagar", "Kilos netos menos lo castigado: lo que realmente se compra.",
-                "${f.entero(r.kilosNetos)} − ${f.decimal(descontados)} = ${f.decimal(r.kilosTotales)} kg")
-            Paso(5, "Ingreso", "Kilos totales por el precio acordado por kilo.",
-                "${f.decimal(r.kilosTotales)} × ${f.colones(r.precioPorKilo)} = ${f.colones(r.ingreso)}")
+            pasos.forEachIndexed { i, p ->
+                Paso(i + 1, p.titulo, (listOf(p.explicacion) + p.detalle).joinToString("\n"), p.formula)
+            }
             Tarjeta(color = Azul) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Le deben pagar", color = Blanco)

@@ -35,6 +35,7 @@ import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
 import com.calculosventas.core.Formato
 import com.calculosventas.core.Reporte
+import com.calculosventas.core.TipoCastigo
 import com.calculosventas.data.VentaGuardada
 
 // ============ Informe ============
@@ -45,7 +46,7 @@ fun PantallaInforme(vm: VentaViewModel) {
     val r = venta.resultado
     PantallaBase(
         titulo = "Informe de venta #${venta.id}", onAtras = { vm.atras() },
-        subtitulo = "Ingreso total · ${venta.cultivo} · ${venta.fecha.format(FECHA)}",
+        subtitulo = "Ingreso total · ${venta.cultivo} · ${venta.categoria} · ${venta.fecha.format(FECHA)}",
         abajo = {
             BotonPrincipal("Compartir por WhatsApp", onClick = { vm.ir(Pantalla.COMPARTIR) })
             BotonSecundario("Nueva venta", onClick = { vm.alInicio() })
@@ -59,17 +60,28 @@ fun PantallaInforme(vm: VentaViewModel) {
             BotonSecundario("Ver justificación del cálculo", onClick = { vm.ir(Pantalla.JUSTIFICACION) })
             Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
                 Column {
-                    val filas = listOf(
-                        "ID venta" to venta.id.toString(),
-                        "Precio (por kilo)" to Formato.colones(r.precioPorKilo),
-                        "Kilos netos" to Formato.decimal(r.kilosNetos),
-                        "Kilos de muestra" to Formato.decimal(r.kilosMuestra),
-                        "Kilos castigados" to Formato.decimal(r.kilosCastigados),
-                        "Porcentaje de castigo" to Formato.porcentaje(r.porcentajeCastigo),
-                        "Kilos totales" to Formato.decimal(r.kilosTotales),
-                        "Ingreso" to Formato.colones(r.ingreso),
-                        "Fecha" to venta.fecha.format(FECHA),
-                    )
+                    val filas = buildList {
+                        add("ID venta" to venta.id.toString())
+                        add("Categoría" to venta.categoria)
+                        if (venta.porQuintal) add("Precio por quintal (46 kg)" to Formato.colones(venta.precioQuintal!!))
+                        add("Precio (por kilo)" to Formato.colones(r.precioPorKilo))
+                        add("Kilos netos" to Formato.decimal(r.kilosNetos))
+                        when (venta.tipoCastigo) {
+                            TipoCastigo.MUESTRAS -> {
+                                add("Kilos de muestra" to Formato.decimal(r.kilosMuestra))
+                                add("Kilos castigados" to Formato.decimal(r.kilosCastigados))
+                                add("Porcentaje de castigo" to Formato.porcentaje(r.porcentajeCastigo))
+                            }
+                            TipoCastigo.ACORDADO -> {
+                                add("Castigo acordado" to Formato.porcentaje(r.porcentajeCastigo))
+                                add("Kilos castigados" to Formato.decimal(r.kilosDescontados))
+                            }
+                            TipoCastigo.NO_APLICA -> add("Castigo" to "No aplica")
+                        }
+                        add("Kilos totales" to Formato.decimal(r.kilosTotales))
+                        add("Ingreso" to Formato.colones(r.ingreso))
+                        add("Fecha" to venta.fecha.format(FECHA))
+                    }
                     filas.forEachIndexed { i, (k, v) ->
                         FilaDato(k, v, fuerte = k == "Ingreso")
                         if (i < filas.lastIndex) HorizontalDivider(color = AzulBorde)
@@ -78,12 +90,18 @@ fun PantallaInforme(vm: VentaViewModel) {
             }
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("Peso real (${venta.bulto.plural} + muestras)", "${Formato.decimal(r.pesoReal)} kg")
+                    Dato(if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Peso real (${venta.bulto.plural} + muestras)" else "Peso real (${venta.bulto.plural})", "${Formato.decimal(r.pesoReal)} kg")
                     Dato("Redondeo", "${Formato.conSigno(r.diferenciaRedondeo)} kg")
                 }
             }
             TextButton(onClick = { vm.ir(Pantalla.SACOS) }) {
-                Text("Corregir ${venta.bulto.plural} o muestras", color = Azul)
+                Text(
+                    if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Corregir ${venta.bulto.plural} o muestras" else "Corregir ${venta.bulto.plural}",
+                    color = Azul,
+                )
+            }
+            TextButton(onClick = { vm.ir(Pantalla.RESUMEN) }) {
+                Text(if (venta.tipoCastigo == TipoCastigo.ACORDADO) "Cambiar precio o castigo" else "Cambiar precio", color = Azul)
             }
         }
     }
@@ -142,7 +160,7 @@ fun PantallaHistorial(vm: VentaViewModel) {
                 ) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Venta #${v.id} · ${v.cultivo}", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                            Text("Venta #${v.id} · ${v.cultivo} · ${v.categoria}", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                             Text("${v.fecha.format(FECHA)} · ${v.sacos.size} ${v.bulto.plural}", fontSize = 13.sp, color = TintaSuave)
                             Text(
                                 if (g.calculada) Formato.colones(v.resultado.ingreso) else "En curso (sin calcular)",

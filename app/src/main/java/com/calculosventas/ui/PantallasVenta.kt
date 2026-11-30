@@ -37,7 +37,10 @@ import androidx.compose.ui.unit.sp
 import com.calculosventas.CULTIVOS
 import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
-import com.calculosventas.core.Bulto
+import com.calculosventas.core.CATEGORIAS
+import com.calculosventas.core.Reglas
+import com.calculosventas.core.TipoCastigo
+import com.calculosventas.core.precioKiloDesdeQuintal
 import com.calculosventas.core.Formato
 import com.calculosventas.core.Muestra
 import com.calculosventas.core.Saco
@@ -81,19 +84,25 @@ fun PantallaInicio(vm: VentaViewModel) {
                                     }
                                 }
                                 Text(c, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                Text("en ${Bulto.de(c).plural}", fontSize = 13.sp, color = if (sel) Blanco else TintaSuave)
+                                Text(Reglas.resumen(c), fontSize = 12.sp, lineHeight = 16.sp, color = if (sel) Blanco else TintaSuave)
                             }
                         }
                     }
                 }
             }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Categoría del producto", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Selector(CATEGORIAS, vm.categoriaElegida, { vm.categoriaElegida = it })
+                Text("Cada categoría tiene su precio. Si la entrega trae primera y segunda, registre una venta por categoría.",
+                    fontSize = 12.sp, color = TintaSuave)
+            }
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("Cultivo", vm.cultivoElegido)
+                    Dato("Cultivo", "${vm.cultivoElegido} · ${vm.categoriaElegida}")
                     Dato("Fecha (automática)", LocalDate.now().format(FECHA))
                 }
             }
-            BotonPrincipal("Iniciar venta de ${vm.cultivoElegido}", onClick = { vm.nuevaVenta() })
+            BotonPrincipal("Iniciar venta de ${vm.cultivoElegido} de ${vm.categoriaElegida.lowercase()}", onClick = { vm.nuevaVenta() })
             BotonSecundario("Historial de ventas", onClick = { vm.ir(Pantalla.HISTORIAL) })
             Text("AYUDA", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TintaSuave)
             BotonSecundario("Manual de usuario", onClick = { vm.ir(Pantalla.MANUAL) })
@@ -116,8 +125,15 @@ fun PantallaSacos(vm: VentaViewModel) {
     val reales = venta.sacos.sumOf { it.pesoReal }
 
     PantallaBase(
-        titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasoUno = b.tituloPlural,
-        abajo = { BotonPrincipal("Continuar al castigo", onClick = { vm.ir(Pantalla.CASTIGO) }, enabled = venta.sacos.isNotEmpty()) },
+        titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasos = pasosDe(venta),
+        subtitulo = "Categoría: ${venta.categoria}",
+        abajo = {
+            if (venta.tipoCastigo == TipoCastigo.MUESTRAS) {
+                BotonPrincipal("Continuar al castigo", onClick = { vm.ir(Pantalla.CASTIGO) }, enabled = venta.sacos.isNotEmpty())
+            } else {
+                BotonPrincipal("Continuar a calcular", onClick = { vm.ir(Pantalla.RESUMEN) }, enabled = venta.sacos.isNotEmpty())
+            }
+        },
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Tarjeta {
@@ -219,7 +235,7 @@ fun PantallaCastigo(vm: VentaViewModel) {
     val muestrasRedondeadas = venta.muestras.sumOf { it.redondeo }
 
     PantallaBase(
-        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasoUno = venta.bulto.tituloPlural,
+        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasos = pasosDe(venta),
         abajo = { BotonPrincipal("Continuar al resumen", onClick = { vm.ir(Pantalla.RESUMEN) }) },
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -291,36 +307,110 @@ fun PantallaCastigo(vm: VentaViewModel) {
 @Composable
 fun PantallaResumen(vm: VentaViewModel) {
     val venta = vm.venta ?: return
-    var precioTxt by remember {
-        mutableStateOf(venta.precioPorKilo.takeIf { it.signum() > 0 }?.toPlainString() ?: "")
+    val tipo = venta.tipoCastigo
+    val permiteQuintal = Reglas.permiteQuintal(venta.cultivo)
+    val opcionQuintal = "Por quintal (46 kg)"
+    val opcionKilo = "Por kilo"
+
+    // Tiquisque: por defecto por quintal, salvo que la venta ya se guardó por kilo.
+    var modoPrecio by remember {
+        mutableStateOf(
+            if (permiteQuintal && (venta.precioQuintal != null || venta.precioPorKilo.signum() == 0)) opcionQuintal else opcionKilo
+        )
     }
-    val precio = Formato.leerPeso(precioTxt)
-    val r = venta.resultado
+    var quintalTxt by remember { mutableStateOf(venta.precioQuintal?.toPlainString() ?: "") }
+    var precioTxt by remember { mutableStateOf(venta.precioPorKilo.takeIf { it.signum() > 0 }?.toPlainString() ?: "") }
+    var castigoTxt by remember { mutableStateOf(venta.castigoAcordado?.toPlainString() ?: "") }
+
+    val porQuintal = permiteQuintal && modoPrecio == opcionQuintal
+    val quintal = if (porQuintal) Formato.leerPeso(quintalTxt) else null
+    val precioKilo = if (!porQuintal) Formato.leerPeso(precioTxt) else null
+    val castigoLeido = Formato.leerPesoOCero(castigoTxt)
+    val castigo = if (tipo == TipoCastigo.ACORDADO) castigoLeido?.takeIf { it <= BigDecimal(100) } else null
+
+    val precioOk = if (porQuintal) quintal != null else precioKilo != null
+    val castigoOk = tipo != TipoCastigo.ACORDADO || castigo != null
+    val listo = precioOk && castigoOk && venta.sacos.isNotEmpty()
+
+    // Vista previa con lo que se está digitando.
+    val vista = venta.copy(
+        precioPorKilo = precioKilo ?: BigDecimal.ZERO,
+        precioQuintal = quintal,
+        castigoAcordado = castigo ?: BigDecimal.ZERO,
+    )
+    val r = vista.resultado
+    val pasos = pasosDe(venta)
 
     PantallaBase(
-        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = 3, pasoUno = venta.bulto.tituloPlural,
+        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = pasos.size, pasos = pasos,
+        subtitulo = "${venta.cultivo} · ${venta.categoria}",
         abajo = {
-            BotonPrincipal("Calcular", enabled = precio != null && venta.sacos.isNotEmpty(), onClick = { vm.calcular(precio!!) })
+            BotonPrincipal("Calcular", enabled = listo, onClick = { vm.calcular(precioKilo, quintal, castigo) })
         },
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Tarjeta {
-                Text("Precio por kilo (₡)", fontWeight = FontWeight.SemiBold)
-                CampoPeso(precioTxt, { precioTxt = it }, "Precio por kilo")
-                Text("Es el único dato que falta: lo demás viene de las listas.", fontSize = 13.sp, color = TintaSuave)
+                Text("Precio de ${venta.categoria.lowercase()} (₡)", fontWeight = FontWeight.SemiBold)
+                if (permiteQuintal) Selector(listOf(opcionQuintal, opcionKilo), modoPrecio, { modoPrecio = it })
+                if (porQuintal) {
+                    CampoPeso(quintalTxt, { quintalTxt = it }, "Precio del quintal")
+                    if (quintal != null) {
+                        Text(
+                            "Precio por kilo: ${Formato.colones(quintal)} ÷ 46 = ${Formato.colones(precioKiloDesdeQuintal(quintal))}",
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AzulOscuro,
+                        )
+                    }
+                } else {
+                    CampoPeso(precioTxt, { precioTxt = it }, if (tipo == TipoCastigo.NO_APLICA) "Precio base por kilo" else "Precio por kilo")
+                }
+                Text("El precio que acordó con el comprador para esta categoría.", fontSize = 13.sp, color = TintaSuave)
+            }
+            when (tipo) {
+                TipoCastigo.ACORDADO -> Tarjeta {
+                    Text("Castigo acordado (%)", fontWeight = FontWeight.SemiBold)
+                    CampoPeso(castigoTxt, { castigoTxt = it }, "% de castigo", permitirCero = true)
+                    if (castigoLeido != null && castigoLeido > BigDecimal(100)) {
+                        Text("El castigo no puede ser mayor que 100 %.", fontSize = 13.sp, color = AzulOscuro)
+                    }
+                    Text("El % que indica el comprador (ej. 5). Si no castiga, ponga 0.", fontSize = 13.sp, color = TintaSuave)
+                }
+                TipoCastigo.NO_APLICA -> Tarjeta {
+                    Text("Sin castigo", fontWeight = FontWeight.SemiBold)
+                    Text("El ${venta.cultivo.lowercase()} se selecciona a mano al pesarlo, por eso se pagan todos los kilos.",
+                        fontSize = 13.sp, color = TintaSuave)
+                }
+                TipoCastigo.MUESTRAS -> {}
             }
             Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
                 Column {
-                    FilaDato("Cultivo", venta.cultivo); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Fecha (automática)", venta.fecha.format(FECHA)); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Kilos netos · ${venta.bulto.plural} + muestras", "${Formato.decimal(r.kilosNetos)} kg"); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Kilos de muestra (real)", "${Formato.decimal(r.kilosMuestra)} kg"); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Kilos castigados", "${Formato.decimal(r.kilosCastigados)} kg"); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Porcentaje de castigo", Formato.porcentaje(r.porcentajeCastigo), fuerte = true); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Redondeo (real ${Formato.decimal(r.pesoReal)})", "${Formato.conSigno(r.diferenciaRedondeo)} kg")
+                    val filas = buildList {
+                        add("Cultivo" to "${venta.cultivo} · ${venta.categoria}")
+                        add("Fecha (automática)" to venta.fecha.format(FECHA))
+                        if (tipo == TipoCastigo.MUESTRAS) {
+                            add("Kilos netos · ${venta.bulto.plural} + muestras" to "${Formato.decimal(r.kilosNetos)} kg")
+                            add("Kilos de muestra (real)" to "${Formato.decimal(r.kilosMuestra)} kg")
+                            add("Kilos castigados" to "${Formato.decimal(r.kilosCastigados)} kg")
+                            add("Porcentaje de castigo" to Formato.porcentaje(r.porcentajeCastigo))
+                        } else {
+                            add("Kilos netos · ${venta.bulto.plural}" to "${Formato.decimal(r.kilosNetos)} kg")
+                            if (tipo == TipoCastigo.ACORDADO) {
+                                add("Castigo acordado" to Formato.porcentaje(r.porcentajeCastigo))
+                                add("Kilos castigados" to "${Formato.decimal(r.kilosDescontados)} kg")
+                            }
+                        }
+                        add("Kilos totales" to "${Formato.decimal(r.kilosTotales)} kg")
+                        add("Redondeo (real ${Formato.decimal(r.pesoReal)})" to "${Formato.conSigno(r.diferenciaRedondeo)} kg")
+                        if (listo) add("Ingreso" to Formato.colones(r.ingreso))
+                    }
+                    filas.forEachIndexed { i, (k, v) ->
+                        FilaDato(k, v, fuerte = k == "Ingreso")
+                        if (i < filas.lastIndex) HorizontalDivider(color = AzulBorde)
+                    }
                 }
             }
-            if (venta.sacos.isEmpty()) Text("Agregue al menos un saco para poder calcular.", color = AzulOscuro, fontSize = 14.sp)
+            if (venta.sacos.isEmpty()) {
+                Text("Agregue al menos un ${venta.bulto.singular} para poder calcular.", color = AzulOscuro, fontSize = 14.sp)
+            }
         }
     }
 }
