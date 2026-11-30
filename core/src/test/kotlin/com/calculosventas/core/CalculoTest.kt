@@ -107,4 +107,17 @@ class ReporteTest {
         assertTrue(t.contains("Muestra 1: 2.30 de 23.34 kg = 9.85 %"))
         assertTrue(t.contains("146 × 9.85 % = 14.39 kg"))
     }
+
+    @Test fun bultoSegunCultivo() {
+        assertEquals(Bulto.SACO, Bulto.de("Ñame"))
+        assertEquals(Bulto.SACO, Bulto.de("Tiquisque"))
+        assertEquals(Bulto.CAJA, Bulto.de("Ayote"))
+        assertEquals(Bulto.CAJA, Bulto.de("Camote"))
+        val ayote = venta.copy(cultivo = "Ayote")
+        val t = Reporte.informeSimple(ayote)
+        assertTrue(t.contains("*Cajas (2)*"))
+        assertTrue(t.contains("Caja 1: 61.62 → 62 kg"))
+        assertTrue(Reporte.json(ayote).contains(""""bulto": "caja""""))
+        assertTrue(Reporte.justificacion(ayote).contains("Cada caja se redondea"))
+    }
 }

@@ -27,6 +27,5 @@ Thumbs.db
 desktop.ini
 
 # Documentos del negocio que no van al repositorio
-Machote.xlsx
 *.xlsx
 ~$*

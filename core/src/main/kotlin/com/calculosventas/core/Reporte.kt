@@ -13,6 +13,31 @@ data class Venta(
     val muestras: List<Muestra>,
 ) {
     val resultado: ResultadoVenta get() = CalculoVenta.calcular(precioPorKilo, sacos, muestras)
+    /** En qué se entrega el producto de esta venta (saco o caja). */
+    val bulto: Bulto get() = Bulto.de(cultivo)
+}
+
+/**
+ * El bulto es el conjunto que contiene los kilos del producto; cada bulto tiene un peso en kilos.
+ * Ñame y tiquisque se entregan en sacos; ayote y camote en cajas. El cálculo es el mismo.
+ */
+enum class Bulto(val singular: String, val plural: String, private val femenino: Boolean) {
+    SACO("saco", "sacos", false),
+    CAJA("caja", "cajas", true);
+
+    val titulo: String get() = singular.replaceFirstChar { it.uppercase() }
+    val tituloPlural: String get() = plural.replaceFirstChar { it.uppercase() }
+    /** "Nuevo saco" / "Nueva caja". */
+    val nuevo: String get() = if (femenino) "Nueva" else "Nuevo"
+    /** "Los sacos" / "Las cajas". */
+    val los: String get() = if (femenino) "Las" else "Los"
+
+    companion object {
+        fun de(cultivo: String): Bulto = when (cultivo.trim().lowercase()) {
+            "ayote", "camote" -> CAJA
+            else -> SACO
+        }
+    }
 }
 
 object Reporte {
@@ -21,6 +46,7 @@ object Reporte {
     /** Informe simple para WhatsApp: datos de la tabla del Excel + lista de sacos. */
     fun informeSimple(venta: Venta): String {
         val r = venta.resultado
+        val b = venta.bulto
         return buildString {
             appendLine("*VENTA #${venta.id} · ${venta.cultivo.uppercase()} · ${venta.fecha.format(fechaCorta)}*")
             appendLine("Precio por kilo: ${Formato.colones(r.precioPorKilo)}")
@@ -32,9 +58,9 @@ object Reporte {
             appendLine("*INGRESO: ${Formato.colones(r.ingreso)}*")
             appendLine("Redondeo: ${Formato.conSigno(r.diferenciaRedondeo)} kg (real ${Formato.decimal(r.pesoReal)})")
             appendLine()
-            appendLine("*Sacos (${venta.sacos.size})* peso real → redondeo")
+            appendLine("*${b.tituloPlural} (${venta.sacos.size})* peso real → redondeo")
             venta.sacos.forEach {
-                appendLine("Saco ${it.numero}: ${Formato.decimal(it.pesoReal)} → ${Formato.entero(it.redondeo)} kg")
+                appendLine("${b.titulo} ${it.numero}: ${Formato.decimal(it.pesoReal)} → ${Formato.entero(it.redondeo)} kg")
             }
             if (venta.muestras.isNotEmpty()) {
                 appendLine()
@@ -56,6 +82,7 @@ object Reporte {
     fun justificacion(venta: Venta): String {
         val r = venta.resultado
         val f = Formato
+        val b = venta.bulto
         val sacosRed = venta.sacos.fold(BigDecimal.ZERO) { a, s -> a + s.redondeo }
         val sacosReal = venta.sacos.fold(BigDecimal.ZERO) { a, s -> a + s.pesoReal }
         val muestrasRed = venta.muestras.fold(BigDecimal.ZERO) { a, m -> a + m.redondeo }
@@ -64,9 +91,9 @@ object Reporte {
             appendLine("*JUSTIFICACIÓN DEL CÁLCULO*")
             appendLine("*Venta #${venta.id} · ${venta.cultivo} · ${venta.fecha.format(fechaCorta)}*")
             appendLine()
-            appendLine("*1. Kilos netos (sacos + muestras)*")
-            appendLine("Cada saco se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja.")
-            appendLine("Sacos (${venta.sacos.size}): ${f.entero(sacosRed)} kg (peso real ${f.decimal(sacosReal)})")
+            appendLine("*1. Kilos netos (${b.plural} + muestras)*")
+            appendLine("Cada ${b.singular} se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja.")
+            appendLine("${b.tituloPlural} (${venta.sacos.size}): ${f.entero(sacosRed)} kg (peso real ${f.decimal(sacosReal)})")
             if (venta.muestras.isNotEmpty()) {
                 appendLine("Muestras (${venta.muestras.size}): ${f.entero(muestrasRed)} kg (peso real ${f.decimal(r.kilosMuestra)})")
             }
@@ -117,6 +144,7 @@ object Reporte {
             appendLine("""  "id_venta": ${venta.id},""")
             appendLine("""  "cultivo": ${texto(venta.cultivo)},""")
             appendLine("""  "fecha": "${venta.fecha}",""")
+            appendLine("""  "bulto": "${venta.bulto.singular}",""")
             appendLine("""  "precio_por_kilo": ${n(r.precioPorKilo)},""")
             appendLine("""  "kilos_netos": ${n(r.kilosNetos)},""")
             appendLine("""  "peso_real": ${n(r.pesoReal)},""")
@@ -126,7 +154,7 @@ object Reporte {
             appendLine("""  "porcentaje_castigo": ${n(r.porcentajeCastigo)},""")
             appendLine("""  "kilos_totales": ${n(r.kilosTotales)},""")
             appendLine("""  "ingreso": ${n(r.ingreso)},""")
-            appendLine("""  "sacos": [""")
+            appendLine("""  "bultos": [""")
             if (sacos.isNotEmpty()) appendLine(sacos)
             appendLine("""  ],""")
             appendLine("""  "muestras": [""")

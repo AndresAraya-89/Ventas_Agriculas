@@ -65,3 +65,4 @@ Ejemplo de verificación: precio 800, netos 3684, muestra 52.95, castigados 2.9 
 - APK debug: `.\gradlew.bat :app:assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`
 - Versiones: Gradle 9.9.3, Kotlin 2.4.21, AGP 9.5.x. Usar el JDK de Android Studio (`C:\Program Files\Android\Android Studio\jbr`, Java 25).
 - Pruebas del cálculo: `$env:JAVA_HOME="C:\Program Files\Android\Android Studio\jbr"; .\gradlew.bat :core:test`
+- **Bulto según cultivo:** el bulto es el conjunto que contiene los kilos del producto y siempre tiene un peso en kilos. Ñame y tiquisque se entregan en **sacos**; ayote y camote en **cajas**. El cálculo es el mismo; solo cambia el nombre en pantallas, informes y justificación (`Bulto.de(cultivo)` en core). En el JSON: clave `"bulto"` (saco/caja) y lista `"bultos"`. En documentos generales (README) decir "bulto" y no nombrar los productos.

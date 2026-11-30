@@ -78,12 +78,12 @@ fun PantallaInforme(vm: VentaViewModel) {
             }
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("Peso real (sacos + muestras)", "${Formato.decimal(r.pesoReal)} kg")
+                    Dato("Peso real (${venta.bulto.plural} + muestras)", "${Formato.decimal(r.pesoReal)} kg")
                     Dato("Redondeo", "${Formato.conSigno(r.diferenciaRedondeo)} kg")
                 }
             }
             TextButton(onClick = { vm.ir(Pantalla.SACOS) }) {
-                Text("Corregir sacos o muestras", color = Azul)
+                Text("Corregir ${venta.bulto.plural} o muestras", color = Azul)
             }
         }
     }
@@ -143,7 +143,7 @@ fun PantallaHistorial(vm: VentaViewModel) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Venta #${v.id} · ${v.cultivo}", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text("${v.fecha.format(FECHA)} · ${v.sacos.size} sacos", fontSize = 13.sp, color = TintaSuave)
+                            Text("${v.fecha.format(FECHA)} · ${v.sacos.size} ${v.bulto.plural}", fontSize = 13.sp, color = TintaSuave)
                             Text(
                                 if (g.calculada) Formato.colones(v.resultado.ingreso) else "En curso (sin calcular)",
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (g.calculada) Azul else TintaSuave,
@@ -159,7 +159,7 @@ fun PantallaHistorial(vm: VentaViewModel) {
     }
     borrar?.let { g ->
         ConfirmarBorrar(
-            "Venta #${g.venta.id} de ${g.venta.cultivo} con todos sus sacos y muestras. No se puede deshacer.",
+            "Venta #${g.venta.id} de ${g.venta.cultivo} con todos sus ${g.venta.bulto.plural} y muestras. No se puede deshacer.",
             onSi = { vm.eliminarVenta(g.venta.id); borrar = null }, onNo = { borrar = null },
         )
     }

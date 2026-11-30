@@ -56,11 +56,13 @@ fun PantallaBase(
     onAtras: (() -> Unit)?,
     paso: Int? = null,
     subtitulo: String? = null,
+    /** Nombre del primer paso: "Sacos" o "Cajas" según el cultivo. */
+    pasoUno: String = "Bultos",
     abajo: (@Composable ColumnScope.() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Blanco)) {
-        Encabezado(titulo, onAtras, paso, subtitulo)
+        Encabezado(titulo, onAtras, paso, subtitulo, pasoUno)
         Column(Modifier.weight(1f).fillMaxWidth()) { contenido() }
         if (abajo != null) {
             HorizontalDivider(color = AzulBorde)
@@ -73,7 +75,7 @@ fun PantallaBase(
 }
 
 @Composable
-fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?) {
+fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?, pasoUno: String = "Bultos") {
     Surface(color = Azul, contentColor = Blanco) {
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
@@ -92,15 +94,15 @@ fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: St
             if (subtitulo != null) {
                 Text(subtitulo, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp), color = Blanco.copy(alpha = 0.95f))
             }
-            if (paso != null) Pasos(paso)
+            if (paso != null) Pasos(paso, pasoUno)
         }
     }
 }
 
 @Composable
-private fun Pasos(paso: Int) {
+private fun Pasos(paso: Int, pasoUno: String) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("1 Sacos", "2 Castigo", "3 Calcular").forEachIndexed { i, nombre ->
+        listOf("1 $pasoUno", "2 Castigo", "3 Calcular").forEachIndexed { i, nombre ->
             val activo = i + 1 == paso
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(

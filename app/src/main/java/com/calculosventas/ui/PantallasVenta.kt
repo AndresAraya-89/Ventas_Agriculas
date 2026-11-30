@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.calculosventas.CULTIVOS
 import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
+import com.calculosventas.core.Bulto
 import com.calculosventas.core.Formato
 import com.calculosventas.core.Muestra
 import com.calculosventas.core.Saco
@@ -80,6 +81,7 @@ fun PantallaInicio(vm: VentaViewModel) {
                                     }
                                 }
                                 Text(c, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                Text("en ${Bulto.de(c).plural}", fontSize = 13.sp, color = if (sel) Blanco else TintaSuave)
                             }
                         }
                     }
@@ -109,18 +111,19 @@ fun PantallaSacos(vm: VentaViewModel) {
     var borrar by remember { mutableStateOf<Saco?>(null) }
     val peso = Formato.leerPeso(texto)
 
+    val b = venta.bulto
     val redondeados = venta.sacos.sumOf { it.redondeo }
     val reales = venta.sacos.sumOf { it.pesoReal }
 
     PantallaBase(
-        titulo = "Sacos · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1,
+        titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasoUno = b.tituloPlural,
         abajo = { BotonPrincipal("Continuar al castigo", onClick = { vm.ir(Pantalla.CASTIGO) }, enabled = venta.sacos.isNotEmpty()) },
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Nuevo saco", fontWeight = FontWeight.SemiBold)
-                    Text("Saco N.º ${venta.sacos.size + 1}", color = TintaSuave)
+                    Text("${b.nuevo} ${b.singular}", fontWeight = FontWeight.SemiBold)
+                    Text("${b.titulo} N.º ${venta.sacos.size + 1}", color = TintaSuave)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CampoPeso(texto, { texto = it }, "Peso real (kg)", modifier = Modifier.weight(1f))
@@ -134,8 +137,8 @@ fun PantallaSacos(vm: VentaViewModel) {
             }
             Tarjeta(color = Blanco, borde = true) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("Sacos (redondeados)", "${Formato.entero(redondeados)} kg", destacado = true)
-                    Dato("Sacos", venta.sacos.size.toString())
+                    Dato("${b.tituloPlural} (redondeados)", "${Formato.entero(redondeados)} kg", destacado = true)
+                    Dato(b.tituloPlural, venta.sacos.size.toString())
                 }
                 Text(
                     "Peso real ${Formato.decimal(reales)} kg · Redondeo ${Formato.conSigno(redondeados - reales)} kg",
@@ -143,7 +146,7 @@ fun PantallaSacos(vm: VentaViewModel) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Registro de sacos", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Registro de ${b.plural}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text("Último agregado arriba", fontSize = 12.sp, color = TintaSuave)
             }
         }
@@ -153,7 +156,7 @@ fun PantallaSacos(vm: VentaViewModel) {
         ) {
             items(venta.sacos.reversed(), key = { it.numero }) { s ->
                 FilaRegistro(
-                    etiqueta = "Saco ${s.numero}",
+                    etiqueta = "${b.titulo} ${s.numero}",
                     principal = "${Formato.entero(s.redondeo)} kg",
                     secundario = "Real ${Formato.decimal(s.pesoReal)} · ${Formato.conSigno(s.diferencia)}",
                     onEditar = { editar = s }, onBorrar = { borrar = s },
@@ -163,11 +166,11 @@ fun PantallaSacos(vm: VentaViewModel) {
     }
 
     editar?.let { s ->
-        EditarPesoDialogo("Editar saco ${s.numero}", s.pesoReal, null,
+        EditarPesoDialogo("Editar ${b.singular} ${s.numero}", s.pesoReal, null,
             onGuardar = { p, _ -> vm.editarSaco(s.numero, p); editar = null }, onCancelar = { editar = null })
     }
     borrar?.let { s ->
-        ConfirmarBorrar("Saco ${s.numero} (${Formato.decimal(s.pesoReal)} kg). Los sacos siguientes se renumeran.",
+        ConfirmarBorrar("${b.titulo} ${s.numero} (${Formato.decimal(s.pesoReal)} kg). ${b.los} ${b.plural} siguientes se renumeran.",
             onSi = { vm.eliminarSaco(s.numero); borrar = null }, onNo = { borrar = null })
     }
 }
@@ -216,7 +219,7 @@ fun PantallaCastigo(vm: VentaViewModel) {
     val muestrasRedondeadas = venta.muestras.sumOf { it.redondeo }
 
     PantallaBase(
-        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2,
+        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasoUno = venta.bulto.tituloPlural,
         abajo = { BotonPrincipal("Continuar al resumen", onClick = { vm.ir(Pantalla.RESUMEN) }) },
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -295,7 +298,7 @@ fun PantallaResumen(vm: VentaViewModel) {
     val r = venta.resultado
 
     PantallaBase(
-        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = 3,
+        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = 3, pasoUno = venta.bulto.tituloPlural,
         abajo = {
             BotonPrincipal("Calcular", enabled = precio != null && venta.sacos.isNotEmpty(), onClick = { vm.calcular(precio!!) })
         },
@@ -310,7 +313,7 @@ fun PantallaResumen(vm: VentaViewModel) {
                 Column {
                     FilaDato("Cultivo", venta.cultivo); HorizontalDivider(color = AzulBorde)
                     FilaDato("Fecha (automática)", venta.fecha.format(FECHA)); HorizontalDivider(color = AzulBorde)
-                    FilaDato("Kilos netos · sacos + muestras", "${Formato.decimal(r.kilosNetos)} kg"); HorizontalDivider(color = AzulBorde)
+                    FilaDato("Kilos netos · ${venta.bulto.plural} + muestras", "${Formato.decimal(r.kilosNetos)} kg"); HorizontalDivider(color = AzulBorde)
                     FilaDato("Kilos de muestra (real)", "${Formato.decimal(r.kilosMuestra)} kg"); HorizontalDivider(color = AzulBorde)
                     FilaDato("Kilos castigados", "${Formato.decimal(r.kilosCastigados)} kg"); HorizontalDivider(color = AzulBorde)
                     FilaDato("Porcentaje de castigo", Formato.porcentaje(r.porcentajeCastigo), fuerte = true); HorizontalDivider(color = AzulBorde)
