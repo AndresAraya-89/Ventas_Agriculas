@@ -29,3 +29,9 @@ desktop.ini
 # Documentos del negocio que no van al repositorio
 *.xlsx
 ~$*
+
+# Machote: hoja de cálculo de trabajo que se mantiene fuera del proyecto y solo
+# se usa como referencia local durante el desarrollo (cualquier versión o copia)
+Machote*
+**/Machote*
+Documentacion/Machote.xlsx
