@@ -2,35 +2,74 @@ package com.calculosventas.core
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+
+/**
+ * Copia del resultado que se guarda al tocar «Calcular» (tabla resultados_venta, RF-40).
+ * Es la referencia ante el comprador: si las reglas cambian después, la venta sigue mostrando estos montos.
+ */
+data class RegistroResultado(
+    val precioKilo: BigDecimal,
+    val kilosNetos: BigDecimal,
+    val porcentajeCastigo: BigDecimal,
+    val kilosDescontados: BigDecimal,
+    val kilosTotales: BigDecimal,
+    val ingreso: BigDecimal,
+    val fechaCalculo: LocalDateTime,
+)
 
 data class Venta(
     val id: Long,
     val cultivo: String,
     val fecha: LocalDate,
-    /** Precio por kilo digitado (se usa cuando no hay precio por quintal). */
-    val precioPorKilo: BigDecimal,
-    val sacos: List<Saco>,
+    /** Precio tal como lo dio el comprador: por kilo o por quintal, según [unidadPrecio]. */
+    val precio: BigDecimal,
+    val bultos: List<Bulto>,
     val muestras: List<Muestra>,
-    /** Tiquisque: precio del quintal (46 kg). Si existe, el precio por kilo sale de él. */
-    val precioQuintal: BigDecimal? = null,
-    /** Tiquisque: % de castigo que indicó el comprador. */
+    val unidadPrecio: UnidadPrecio = UnidadPrecio.KILO,
+    /** Tiquisque: % de castigo que indicó el comprador (tabla castigos_acordados). */
     val castigoAcordado: BigDecimal? = null,
     /** Primera, Segunda o Tercera: justifica el precio de la venta. */
     val categoria: String = CATEGORIAS.first(),
+    /** Resultado guardado al calcular; si existe, manda sobre el cálculo en vivo. */
+    val registro: RegistroResultado? = null,
 ) {
     /** En qué se entrega el producto de esta venta (saco o caja). */
-    val bulto: Bulto get() = Bulto.de(cultivo)
+    val tipoBulto: TipoBulto get() = TipoBulto.de(cultivo)
     val tipoCastigo: TipoCastigo get() = Reglas.castigoDe(cultivo)
-    val porQuintal: Boolean get() = precioQuintal != null && Reglas.permiteQuintal(cultivo)
+    val porQuintal: Boolean get() = unidadPrecio == UnidadPrecio.QUINTAL && Reglas.permiteQuintal(cultivo)
+
+    /** Precio del quintal (46 kg) cuando la venta es por quintal. */
+    val precioQuintal: BigDecimal? get() = if (porQuintal) precio else null
 
     /** Precio por kilo que se usa en el cálculo (con todos los decimales). */
-    val precioKilo: BigDecimal get() = if (porQuintal) precioKiloDesdeQuintal(precioQuintal!!) else precioPorKilo
+    val precioKilo: BigDecimal get() = if (porQuintal) precioKiloDesdeQuintal(precio) else precio
 
-    val resultado: ResultadoVenta get() = when (tipoCastigo) {
-        TipoCastigo.MUESTRAS -> CalculoVenta.calcular(precioKilo, sacos, muestras)
-        TipoCastigo.ACORDADO -> CalculoVenta.calcularConPorcentaje(precioKilo, sacos, castigoAcordado ?: BigDecimal.ZERO)
-        TipoCastigo.NO_APLICA -> CalculoVenta.calcularConPorcentaje(precioKilo, sacos, BigDecimal.ZERO)
+    /** Cálculo con los datos actuales de la venta. */
+    val calculoActual: ResultadoVenta get() = when (tipoCastigo) {
+        TipoCastigo.MUESTRAS -> CalculoVenta.calcular(precioKilo, bultos, muestras)
+        TipoCastigo.ACORDADO -> CalculoVenta.calcularConPorcentaje(precioKilo, bultos, castigoAcordado ?: BigDecimal.ZERO)
+        TipoCastigo.NO_APLICA -> CalculoVenta.calcularConPorcentaje(precioKilo, bultos, BigDecimal.ZERO)
+    }
+
+    /**
+     * Resultado de la venta: el registro guardado si existe (RN-13); si no, el cálculo actual.
+     * Los pesos reales y las muestras siempre salen de las listas, porque no dependen de las reglas.
+     */
+    val resultado: ResultadoVenta get() {
+        val actual = calculoActual
+        val r = registro ?: return actual
+        return actual.copy(
+            precioPorKilo = r.precioKilo, kilosNetos = r.kilosNetos, porcentajeCastigo = r.porcentajeCastigo,
+            kilosDescontados = r.kilosDescontados, kilosTotales = r.kilosTotales, ingreso = r.ingreso,
+            diferenciaRedondeo = r.kilosNetos - actual.pesoReal,
+        )
+    }
+
+    /** Registro que se guarda al tocar «Calcular». */
+    fun registrar(ahora: LocalDateTime): RegistroResultado = calculoActual.let {
+        RegistroResultado(it.precioPorKilo, it.kilosNetos, it.porcentajeCastigo, it.kilosDescontados, it.kilosTotales, it.ingreso, ahora)
     }
 }
 
@@ -38,7 +77,7 @@ data class Venta(
  * El bulto es el conjunto que contiene los kilos del producto; cada bulto tiene un peso en kilos.
  * Ñame y tiquisque se entregan en sacos; ayote y camote en cajas.
  */
-enum class Bulto(val singular: String, val plural: String, private val femenino: Boolean) {
+enum class TipoBulto(val singular: String, val plural: String, private val femenino: Boolean) {
     SACO("saco", "sacos", false),
     CAJA("caja", "cajas", true);
 
@@ -50,7 +89,7 @@ enum class Bulto(val singular: String, val plural: String, private val femenino:
     val los: String get() = if (femenino) "Las" else "Los"
 
     companion object {
-        fun de(cultivo: String): Bulto = when (cultivo.trim().lowercase()) {
+        fun de(cultivo: String): TipoBulto = when (cultivo.trim().lowercase()) {
             "ayote", "camote" -> CAJA
             else -> SACO
         }
@@ -72,7 +111,7 @@ object Reporte {
     /** Informe simple para WhatsApp: datos de la tabla del Excel + lista de bultos. */
     fun informeSimple(venta: Venta): String {
         val r = venta.resultado
-        val b = venta.bulto
+        val b = venta.tipoBulto
         return buildString {
             appendLine("*VENTA #${venta.id} · ${venta.cultivo.uppercase()} · ${venta.categoria.uppercase()} · ${venta.fecha.format(fechaCorta)}*")
             if (venta.porQuintal) {
@@ -85,12 +124,13 @@ object Reporte {
             when (venta.tipoCastigo) {
                 TipoCastigo.MUESTRAS -> {
                     appendLine("Kilos de muestra: ${f.decimal(r.kilosMuestra)}")
-                    appendLine("Kilos castigados: ${f.decimal(r.kilosCastigados)}")
+                    appendLine("Kilos castigados en muestras: ${f.decimal(r.kilosCastigados)}")
                     appendLine("Porcentaje de castigo: ${f.porcentaje(r.porcentajeCastigo)}")
+                    appendLine("Kilos descontados: ${f.decimal(r.kilosDescontados)}")
                 }
                 TipoCastigo.ACORDADO -> {
                     appendLine("Castigo acordado: ${f.porcentaje(r.porcentajeCastigo)}")
-                    appendLine("Kilos castigados: ${f.decimal(r.kilosDescontados)}")
+                    appendLine("Kilos descontados: ${f.decimal(r.kilosDescontados)}")
                 }
                 TipoCastigo.NO_APLICA -> appendLine("Castigo: no aplica (selección manual al pesar)")
             }
@@ -98,8 +138,8 @@ object Reporte {
             appendLine("*INGRESO: ${f.colones(r.ingreso)}*")
             appendLine("Redondeo: ${f.conSigno(r.diferenciaRedondeo)} kg (real ${f.decimal(r.pesoReal)})")
             appendLine()
-            appendLine("*${b.tituloPlural} (${venta.sacos.size})* peso real → redondeo")
-            venta.sacos.forEach {
+            appendLine("*${b.tituloPlural} (${venta.bultos.size})* peso real → redondeo")
+            venta.bultos.forEach {
                 appendLine("${b.titulo} ${it.numero}: ${f.decimal(it.pesoReal)} → ${f.entero(it.redondeo)} kg")
             }
             if (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.isNotEmpty()) {
@@ -121,9 +161,9 @@ object Reporte {
      */
     fun pasosJustificacion(venta: Venta): List<PasoJustificacion> {
         val r = venta.resultado
-        val b = venta.bulto
-        val sacosRed = venta.sacos.fold(BigDecimal.ZERO) { a, s -> a + s.redondeo }
-        val sacosReal = venta.sacos.fold(BigDecimal.ZERO) { a, s -> a + s.pesoReal }
+        val b = venta.tipoBulto
+        val sacosRed = venta.bultos.fold(BigDecimal.ZERO) { a, s -> a + s.redondeo }
+        val sacosReal = venta.bultos.fold(BigDecimal.ZERO) { a, s -> a + s.pesoReal }
         val muestrasRed = venta.muestras.fold(BigDecimal.ZERO) { a, m -> a + m.redondeo }
         val regla = "Cada ${b.singular} se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja."
         val redondeo = "Peso real ${f.decimal(r.pesoReal)} kg; redondeo ${f.conSigno(r.diferenciaRedondeo)} kg."
@@ -136,14 +176,14 @@ object Reporte {
                 "${f.entero(sacosRed)} + ${f.entero(muestrasRed)} = ${f.entero(r.kilosNetos)} kg",
                 "$regla Las muestras también se pagan. $redondeo",
                 listOf(
-                    "${b.tituloPlural} (${venta.sacos.size}): ${f.entero(sacosRed)} kg (peso real ${f.decimal(sacosReal)})",
+                    "${b.tituloPlural} (${venta.bultos.size}): ${f.entero(sacosRed)} kg (peso real ${f.decimal(sacosReal)})",
                     "Muestras (${venta.muestras.size}): ${f.entero(muestrasRed)} kg (peso real ${f.decimal(r.kilosMuestra)})",
                 ),
             )
         } else {
             pasos += PasoJustificacion(
                 "Kilos netos: ${b.plural}",
-                "${b.tituloPlural} (${venta.sacos.size}) = ${f.entero(r.kilosNetos)} kg",
+                "${b.tituloPlural} (${venta.bultos.size}) = ${f.entero(r.kilosNetos)} kg",
                 "$regla $redondeo",
             )
         }
@@ -230,7 +270,7 @@ object Reporte {
     fun json(venta: Venta): String {
         val r = venta.resultado
         val n = Formato::json
-        val sacos = venta.sacos.joinToString(",\n") {
+        val bultos = venta.bultos.joinToString(",\n") {
             """    {"n": ${it.numero}, "peso": ${n(it.pesoReal)}, "redondeo": ${n(it.redondeo)}}"""
         }
         val muestras = if (venta.tipoCastigo != TipoCastigo.MUESTRAS) "" else venta.muestras.joinToString(",\n") {
@@ -242,7 +282,7 @@ object Reporte {
             appendLine("""  "cultivo": ${texto(venta.cultivo)},""")
             appendLine("""  "fecha": "${venta.fecha}",""")
             appendLine("""  "categoria": ${texto(venta.categoria)},""")
-            appendLine("""  "bulto": "${venta.bulto.singular}",""")
+            appendLine("""  "bulto": "${venta.tipoBulto.singular}",""")
             appendLine("""  "castigo": "${venta.tipoCastigo.clave}",""")
             appendLine("""  "precio_quintal": ${if (venta.porQuintal) n(venta.precioQuintal!!) else "null"},""")
             appendLine("""  "precio_por_kilo": ${n(r.precioPorKilo)},""")
@@ -256,7 +296,7 @@ object Reporte {
             appendLine("""  "kilos_totales": ${n(r.kilosTotales)},""")
             appendLine("""  "ingreso": ${n(r.ingreso)},""")
             appendLine("""  "bultos": [""")
-            if (sacos.isNotEmpty()) appendLine(sacos)
+            if (bultos.isNotEmpty()) appendLine(bultos)
             appendLine("""  ],""")
             appendLine("""  "muestras": [""")
             if (muestras.isNotEmpty()) appendLine(muestras)

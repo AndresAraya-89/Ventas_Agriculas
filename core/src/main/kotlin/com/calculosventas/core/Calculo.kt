@@ -14,8 +14,8 @@ private val CIEN = BigDecimal(100)
  */
 fun redondearKilos(pesoReal: BigDecimal): BigDecimal = pesoReal.setScale(0, RoundingMode.HALF_UP)
 
-data class Saco(val numero: Int, val pesoReal: BigDecimal) {
-    init { require(pesoReal.signum() > 0) { "El peso del saco debe ser mayor que 0" } }
+data class Bulto(val numero: Int, val pesoReal: BigDecimal) {
+    init { require(pesoReal.signum() > 0) { "El peso del bulto debe ser mayor que 0" } }
     val redondeo: BigDecimal get() = redondearKilos(pesoReal)
     /** Positivo = se ganó con el redondeo; negativo = se perdió. */
     val diferencia: BigDecimal get() = redondeo - pesoReal
@@ -39,7 +39,7 @@ data class ResultadoVenta(
     val precioPorKilo: BigDecimal,
     /** Sacos redondeados + muestras redondeadas (las muestras también se pagan). */
     val kilosNetos: BigDecimal,
-    /** Suma de los pesos reales de sacos y muestras. */
+    /** Suma de los pesos reales de bultos y muestras. */
     val pesoReal: BigDecimal,
     /** kilosNetos − pesoReal: lo ganado (+) o perdido (−) por el redondeo. */
     val diferenciaRedondeo: BigDecimal,
@@ -54,13 +54,13 @@ data class ResultadoVenta(
 )
 
 object CalculoVenta {
-    fun calcular(precioPorKilo: BigDecimal, sacos: List<Saco>, muestras: List<Muestra>): ResultadoVenta {
+    fun calcular(precioPorKilo: BigDecimal, bultos: List<Bulto>, muestras: List<Muestra>): ResultadoVenta {
         require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
 
-        val netosSacos = sacos.sumOf { it.redondeo }
+        val netosSacos = bultos.sumOf { it.redondeo }
         val netosMuestras = muestras.sumOf { it.redondeo }
         val kilosNetos = netosSacos + netosMuestras
-        val pesoReal = sacos.sumOf { it.pesoReal } + muestras.sumOf { it.pesoReal }
+        val pesoReal = bultos.sumOf { it.pesoReal } + muestras.sumOf { it.pesoReal }
 
         val kilosMuestra = muestras.sumOf { it.pesoReal }
         val kilosCastigados = muestras.sumOf { it.kilosCastigados }
@@ -75,11 +75,11 @@ object CalculoVenta {
      * Cálculo con un % de castigo ya conocido (tiquisque: acordado con el comprador;
      * ayote: 0 %). No hay muestras: los kilos netos son solo los bultos redondeados.
      */
-    fun calcularConPorcentaje(precioPorKilo: BigDecimal, sacos: List<Saco>, porcentaje: BigDecimal): ResultadoVenta {
+    fun calcularConPorcentaje(precioPorKilo: BigDecimal, bultos: List<Bulto>, porcentaje: BigDecimal): ResultadoVenta {
         require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
         require(porcentaje.signum() >= 0 && porcentaje <= CIEN) { "El castigo debe estar entre 0 y 100 %" }
-        val kilosNetos = sacos.sumOf { it.redondeo }
-        val pesoReal = sacos.sumOf { it.pesoReal }
+        val kilosNetos = bultos.sumOf { it.redondeo }
+        val pesoReal = bultos.sumOf { it.pesoReal }
         return armar(precioPorKilo, kilosNetos, pesoReal, BigDecimal.ZERO, BigDecimal.ZERO, porcentaje)
     }
 

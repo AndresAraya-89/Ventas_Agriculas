@@ -2,6 +2,7 @@ package com.calculosventas.core
 
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,9 +23,9 @@ class RedondeoTest {
     }
 
     @Test fun diferenciaGanadaOPerdida() {
-        assertEquals("+0.33", Formato.conSigno(Saco(1, bd("23.67")).diferencia))
-        assertEquals("−0.42", Formato.conSigno(Saco(2, bd("34.42")).diferencia))
-        assertEquals("0.00", Formato.conSigno(Saco(3, bd("45")).diferencia))
+        assertEquals("+0.33", Formato.conSigno(Bulto(1, bd("23.67")).diferencia))
+        assertEquals("−0.42", Formato.conSigno(Bulto(2, bd("34.42")).diferencia))
+        assertEquals("0.00", Formato.conSigno(Bulto(3, bd("45")).diferencia))
     }
 }
 
@@ -36,7 +37,7 @@ class CastigoTest {
     }
 
     @Test fun sinMuestrasNoHayCastigo() {
-        val r = CalculoVenta.calcular(bd("800"), listOf(Saco(1, bd("50"))), emptyList())
+        val r = CalculoVenta.calcular(bd("800"), listOf(Bulto(1, bd("50"))), emptyList())
         assertEquals(BigDecimal.ZERO, r.porcentajeCastigo)
         assertEquals("₡40 000.00", Formato.colones(r.ingreso))
     }
@@ -50,7 +51,7 @@ class EjemploExcelTest {
         Muestra(2, bd("18.20"), bd("0.90")),
         Muestra(3, bd("16.95"), bd("0.90")),
     )
-    private val r = CalculoVenta.calcular(bd("800"), listOf(Saco(1, bd("3631"))), muestras)
+    private val r = CalculoVenta.calcular(bd("800"), listOf(Bulto(1, bd("3631"))), muestras)
 
     @Test fun kilosNetosIncluyenMuestras() = assertEquals("3 684.00", Formato.decimal(r.kilosNetos))
     @Test fun kilosDeMuestraReales() = assertEquals("52.95", Formato.decimal(r.kilosMuestra))
@@ -79,8 +80,8 @@ class FormatoTest {
 
 class ReporteTest {
     private val venta = Venta(
-        id = 1, cultivo = "Ñame", fecha = LocalDate.of(2026, 11, 28), precioPorKilo = bd("800"),
-        sacos = listOf(Saco(1, bd("61.62")), Saco(2, bd("61.40"))),
+        id = 1, cultivo = "Ñame", fecha = LocalDate.of(2026, 11, 28), precio = bd("800"),
+        bultos = listOf(Bulto(1, bd("61.62")), Bulto(2, bd("61.40"))),
         muestras = listOf(Muestra(1, bd("23.34"), bd("2.3"))),
     )
 
@@ -109,10 +110,10 @@ class ReporteTest {
     }
 
     @Test fun bultoSegunCultivo() {
-        assertEquals(Bulto.SACO, Bulto.de("Ñame"))
-        assertEquals(Bulto.SACO, Bulto.de("Tiquisque"))
-        assertEquals(Bulto.CAJA, Bulto.de("Ayote"))
-        assertEquals(Bulto.CAJA, Bulto.de("Camote"))
+        assertEquals(TipoBulto.SACO, TipoBulto.de("Ñame"))
+        assertEquals(TipoBulto.SACO, TipoBulto.de("Tiquisque"))
+        assertEquals(TipoBulto.CAJA, TipoBulto.de("Ayote"))
+        assertEquals(TipoBulto.CAJA, TipoBulto.de("Camote"))
         val ayote = venta.copy(cultivo = "Ayote")
         val t = Reporte.informeSimple(ayote)
         assertTrue(t.contains("*Cajas (2)*"))
@@ -124,8 +125,8 @@ class ReporteTest {
 
 class CultivosTest {
     private val fecha = LocalDate.of(2026, 11, 29)
-    /** 10 sacos de 46.00 kg = 460 kg = 10 quintales. */
-    private val diezQuintales = (1..10).map { Saco(it, bd("46.00")) }
+    /** 10 bultos de 46.00 kg = 460 kg = 10 quintales. */
+    private val diezQuintales = (1..10).map { Bulto(it, bd("46.00")) }
 
     @Test fun reglasPorCultivo() {
         assertEquals(TipoCastigo.MUESTRAS, Reglas.castigoDe("Ñame"))
@@ -137,8 +138,8 @@ class CultivosTest {
     }
 
     @Test fun tiquisquePorQuintalConCastigoAcordado() {
-        val v = Venta(5, "Tiquisque", fecha, BigDecimal.ZERO, diezQuintales, emptyList(),
-            precioQuintal = bd("100000"), castigoAcordado = bd("5"), categoria = "Segunda")
+        val v = Venta(5, "Tiquisque", fecha, bd("100000"), diezQuintales, emptyList(),
+            unidadPrecio = UnidadPrecio.QUINTAL, castigoAcordado = bd("5"), categoria = "Segunda")
         val r = v.resultado
         assertEquals("₡2 173.91", Formato.colones(r.precioPorKilo)) // 100 000 ÷ 46
         assertEquals("460", Formato.entero(r.kilosNetos))
@@ -162,7 +163,7 @@ class CultivosTest {
 
     @Test fun ayoteSinCastigo() {
         // Aunque hubiera muestras guardadas, el ayote no lleva castigo.
-        val v = Venta(7, "Ayote", fecha, bd("500"), listOf(Saco(1, bd("20.60")), Saco(2, bd("19.30"))),
+        val v = Venta(7, "Ayote", fecha, bd("500"), listOf(Bulto(1, bd("20.60")), Bulto(2, bd("19.30"))),
             listOf(Muestra(1, bd("20"), bd("2"))))
         val r = v.resultado
         assertEquals("40", Formato.entero(r.kilosNetos)) // 21 + 19
@@ -174,15 +175,15 @@ class CultivosTest {
 
     @Test fun camoteIgualQueNameEnCajas() {
         val m = listOf(Muestra(1, bd("23.34"), bd("2.3")))
-        val s = listOf(Saco(1, bd("61.62")), Saco(2, bd("61.40")))
+        val s = listOf(Bulto(1, bd("61.62")), Bulto(2, bd("61.40")))
         val name = Venta(1, "Ñame", fecha, bd("800"), s, m).resultado
         val camote = Venta(2, "Camote", fecha, bd("800"), s, m)
         assertEquals(name.ingreso, camote.resultado.ingreso)
-        assertEquals(Bulto.CAJA, camote.bulto)
+        assertEquals(TipoBulto.CAJA, camote.tipoBulto)
     }
 
     @Test fun justificacionSeAdaptaAlCultivo() {
-        val s = listOf(Saco(1, bd("46.00")))
+        val s = listOf(Bulto(1, bd("46.00")))
         val m = listOf(Muestra(1, bd("23.34"), bd("2.3")))
         fun titulos(v: Venta) = Reporte.pasosJustificacion(v).map { it.titulo }
 
@@ -200,14 +201,68 @@ class CultivosTest {
         )
         assertEquals(
             listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Precio por kilo", "Ingreso"),
-            titulos(Venta(4, "Tiquisque", fecha, BigDecimal.ZERO, s, emptyList(), bd("100000"), bd("5"))),
+            titulos(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"))),
         )
         assertEquals(
             listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
             titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"))),
         )
         assertTrue(Reporte.justificacion(Venta(3, "Ayote", fecha, bd("125"), s, m)).contains("No aplica castigo"))
-        assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, BigDecimal.ZERO, s, emptyList(), bd("100000"), bd("5")))
+        assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5")))
             .contains("lo indicó el comprador"))
+    }
+}
+
+class RevisionV12Test {
+    private val fecha = LocalDate.of(2026, 11, 29)
+    private val s = listOf(Bulto(1, bd("61.62")), Bulto(2, bd("61.40")))
+    private val m = listOf(Muestra(1, bd("23.34"), bd("2.3")))
+
+    @Test fun nombresDeKilosRP06() {
+        val t = Reporte.informeSimple(Venta(1, "Ñame", fecha, bd("800"), s, m))
+        assertTrue(t.contains("Kilos castigados en muestras: 2.30"))
+        assertTrue(t.contains("Kilos descontados: 14.39"))
+        val q = Reporte.informeSimple(Venta(2, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5")))
+        assertTrue(q.contains("Kilos descontados: 6.15")) // 123 × 5 %
+        assertTrue(!q.contains("Kilos castigados"))
+    }
+
+    @Test fun precioPorQuintalSoloEnTiquisque() {
+        // Un ñame marcado por quintal se sigue calculando por kilo: la regla del cultivo manda.
+        val v = Venta(1, "Ñame", fecha, bd("800"), s, m, unidadPrecio = UnidadPrecio.QUINTAL)
+        assertTrue(!v.porQuintal)
+        assertEquals(bd("800"), v.precioKilo)
+        assertNull(v.precioQuintal)
+    }
+
+    @Test fun registroHistoricoMandaSobreElCalculo() {
+        val v = Venta(1, "Ñame", fecha, bd("800"), s, m)
+        val reg = v.registrar(LocalDateTime.of(2026, 11, 29, 10, 0))
+        assertEquals(v.calculoActual.ingreso, reg.ingreso)
+        // Si las reglas cambiaran, la venta guardada sigue mostrando el monto que se le envió al comprador.
+        val viejo = reg.copy(ingreso = bd("100000"), kilosTotales = bd("125"))
+        val guardada = v.copy(registro = viejo)
+        assertEquals("₡100 000.00", Formato.colones(guardada.resultado.ingreso))
+        assertEquals("125.00", Formato.decimal(guardada.resultado.kilosTotales))
+        assertEquals(v.calculoActual.pesoReal, guardada.resultado.pesoReal) // los pesos salen de las listas
+        assertTrue(Reporte.justificacion(guardada).contains("Le deben pagar: ₡100 000.00"))
+    }
+
+    @Test fun pesoAlto() {
+        assertTrue(esPesoAlto(bd("100.01")))
+        assertTrue(!esPesoAlto(bd("100")))
+        assertTrue(!esPesoAlto(bd("46.00")))
+    }
+
+    @Test fun cambioDeCultivo() {
+        assertTrue(Reglas.puedeCambiarCultivo(Venta(1, "Ñame", fecha, bd("800"), s, emptyList())))
+        assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Ñame", fecha, bd("800"), s, m)))
+        assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Tiquisque", fecha, bd("800"), s, emptyList(), castigoAcordado = bd("0"))))
+    }
+
+    @Test fun unidadDesdeClave() {
+        assertEquals(UnidadPrecio.QUINTAL, UnidadPrecio.de("quintal"))
+        assertEquals(UnidadPrecio.KILO, UnidadPrecio.de("kilo"))
+        assertEquals(UnidadPrecio.KILO, UnidadPrecio.de("otra"))
     }
 }
