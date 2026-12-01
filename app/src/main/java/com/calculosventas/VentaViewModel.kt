@@ -5,16 +5,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import com.calculosventas.core.Acceso
+import com.calculosventas.core.AdminCultivos
 import com.calculosventas.core.CATEGORIAS
+import com.calculosventas.core.Cultivo
+import com.calculosventas.core.EstadoSeguridad
+import com.calculosventas.core.ReglasVenta
+import com.calculosventas.core.Seguridad
 import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.Venta
+import com.calculosventas.data.Fotos
 import com.calculosventas.data.VentaGuardada
 import com.calculosventas.data.VentasDb
 import java.math.BigDecimal
 import java.time.LocalDate
+import java.time.LocalDateTime
 
-enum class Pantalla { INICIO, BULTOS, CASTIGO, RESUMEN, INFORME, COMPARTIR, HISTORIAL, MANUAL, JUSTIFICACION }
+enum class Pantalla {
+    INICIO, BULTOS, CASTIGO, RESUMEN, INFORME, COMPARTIR, HISTORIAL, MANUAL, JUSTIFICACION,
+    ADMIN_PIN, ADMIN_CULTIVOS, ADMIN_CULTIVO, ADMIN_CAMBIAR_PIN,
+}
 
 /** Lo que el productor escribió en «Calcular» y aún no guardó; se conserva al ir y volver entre pasos. */
 data class BorradorPrecio(val modo: String, val quintal: String, val precio: String, val castigo: String)
@@ -34,12 +45,29 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     var historial by mutableStateOf<List<VentaGuardada>>(emptyList())
         private set
 
-    var cultivoElegido by mutableStateOf("Ñame")
+    // ---------- Inicio: lista desplegable de cultivos activos (RF-01) ----------
+
+    var cultivosActivos by mutableStateOf<List<Cultivo>>(emptyList())
+        private set
+    var cultivoElegidoId by mutableStateOf<Long?>(null)
     var categoriaElegida by mutableStateOf(CATEGORIAS.first())
+
+    /** El cultivo escogido en el inicio; si ya no está activo, el primero de la lista. */
+    val cultivoElegido: Cultivo? get() = cultivosActivos.find { it.id == cultivoElegidoId } ?: cultivosActivos.firstOrNull()
+
+    init {
+        recargarCultivos()
+        // Viene seleccionado el cultivo de la venta más reciente (o el primero si aún no hay ventas).
+        cultivoElegidoId = db.ultimoCultivoId()?.takeIf { id -> cultivosActivos.any { it.id == id } } ?: cultivosActivos.firstOrNull()?.id
+    }
+
+    private fun recargarCultivos() {
+        cultivosActivos = db.cultivos(soloActivos = true)
+    }
 
     // ---------- Navegación ----------
 
-    /** Pantallas de los pasos de la venta, en orden: el castigo solo existe si el cultivo usa muestras. */
+    /** Pantallas de los pasos de la venta, en orden: el castigo solo existe con castigo por muestras. */
     private fun pantallasDePasos(v: Venta): List<Pantalla> =
         if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(Pantalla.BULTOS, Pantalla.CASTIGO, Pantalla.RESUMEN)
         else listOf(Pantalla.BULTOS, Pantalla.RESUMEN)
@@ -70,18 +98,26 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     fun atras(): Boolean {
         if (pila.size <= 1) return false
         pila = pila.dropLast(1)
-        if (pantalla == Pantalla.HISTORIAL) historial = db.listar()
+        when (pantalla) {
+            Pantalla.HISTORIAL -> historial = db.listar()
+            Pantalla.INICIO -> recargarCultivos()
+            Pantalla.ADMIN_CULTIVOS -> todosCultivos = db.cultivos()
+            else -> {}
+        }
         return true
     }
 
     fun alInicio() {
         pila = listOf(Pantalla.INICIO)
+        recargarCultivos()
     }
 
     // ---------- Ventas ----------
 
     fun nuevaVenta() {
-        val id = db.crearVenta(cultivoElegido, categoriaElegida, LocalDate.now())
+        val c = cultivoElegido ?: return
+        val id = db.crearVenta(c.id, categoriaElegida, LocalDate.now())
+        cultivoElegidoId = c.id
         actual = db.cargar(id)
         pila = listOf(Pantalla.INICIO, Pantalla.BULTOS)
     }
@@ -115,15 +151,15 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Guarda las condiciones, calcula y guarda el registro histórico del resultado (RF-40).
-     * [castigoAcordado] solo para tiquisque.
+     * [castigoAcordado] solo con castigo acordado.
      */
     fun calcular(precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?) {
         conVenta { db.calcular(it, precio, unidad, castigoAcordado); borradores.remove(it) }
         irAlInforme()
     }
 
-    /** Corrige el cultivo y la categoría (RF-37). La venta queda sin calcular hasta volver a calcular. */
-    fun corregir(cultivo: String, categoria: String) = conVenta { db.corregir(it, cultivo, categoria) }
+    /** Corrige el cultivo ([cultivoId] null = no cambia) y la categoría (RF-37). La venta queda sin calcular. */
+    fun corregir(cultivoId: Long?, categoria: String) = conVenta { db.corregir(it, cultivoId, categoria) }
 
     /** Si el informe ya está abierto más atrás (se vino a corregir), vuelve a él en lugar de apilar otro. */
     private fun irAlInforme() {
@@ -137,4 +173,106 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val calculada: Boolean get() = actual?.calculada == true
+
+    // ---------- Administración: acceso con PIN (RF-43 a RF-45, RF-52) ----------
+
+    var seguridad by mutableStateOf<EstadoSeguridad?>(null)
+        private set
+
+    fun entrarAdministracion() {
+        seguridad = db.seguridad()
+        ir(Pantalla.ADMIN_PIN)
+    }
+
+    private fun guardarSeguridad(e: EstadoSeguridad) {
+        db.guardarSeguridad(e)
+        seguridad = e
+    }
+
+    /** Ya dentro: la pantalla del PIN se reemplaza por la lista, así «volver» lleva al inicio. */
+    private fun abrirListaCultivos() {
+        todosCultivos = db.cultivos()
+        pila = pila.dropLast(1) + Pantalla.ADMIN_CULTIVOS
+    }
+
+    /** Primera vez: crea el PIN y la pregunta de seguridad (RF-43, RF-44). */
+    fun crearPin(pin: String, pregunta: String, respuesta: String) {
+        guardarSeguridad(Seguridad.crear(pin, pregunta, respuesta))
+        abrirListaCultivos()
+    }
+
+    fun probarPin(pin: String): Acceso {
+        val e = seguridad ?: return Acceso.Incorrecto(Seguridad.MAX_FALLOS)
+        val (r, nuevo) = Seguridad.verificarPin(e, pin, LocalDateTime.now())
+        guardarSeguridad(nuevo)
+        if (r == Acceso.Correcto) abrirListaCultivos()
+        return r
+    }
+
+    /** «Olvidé mi PIN»: si la respuesta es correcta, la pantalla pide un PIN nuevo. */
+    fun probarRespuesta(respuesta: String): Acceso {
+        val e = seguridad ?: return Acceso.Incorrecto(Seguridad.MAX_FALLOS)
+        val (r, nuevo) = Seguridad.verificarRespuesta(e, respuesta, LocalDateTime.now())
+        guardarSeguridad(nuevo)
+        return r
+    }
+
+    fun ponerPinNuevo(pin: String) {
+        val e = seguridad ?: return
+        guardarSeguridad(Seguridad.conPinNuevo(e, pin))
+        abrirListaCultivos()
+    }
+
+    /** Cambia el PIN (y, si se da, la pregunta) pidiendo antes el PIN actual (RF-52). */
+    fun cambiarPin(actual: String, nuevo: String, pregunta: String?, respuesta: String?): Acceso {
+        val e = seguridad ?: db.seguridad() ?: return Acceso.Incorrecto(Seguridad.MAX_FALLOS)
+        val (r, verificado) = Seguridad.verificarPin(e, actual, LocalDateTime.now())
+        if (r != Acceso.Correcto) {
+            guardarSeguridad(verificado)
+            return r
+        }
+        guardarSeguridad(
+            if (pregunta != null && respuesta != null) Seguridad.crear(nuevo, pregunta, respuesta)
+            else Seguridad.conPinNuevo(verificado, nuevo)
+        )
+        atras()
+        return r
+    }
+
+    // ---------- Administración: cultivos y reglas (RF-46 a RF-51) ----------
+
+    var todosCultivos by mutableStateOf<List<Cultivo>>(emptyList())
+        private set
+
+    /** Cultivo que se edita; null = cultivo nuevo. */
+    var cultivoEditando by mutableStateOf<Cultivo?>(null)
+        private set
+
+    fun editarCultivo(c: Cultivo?) {
+        cultivoEditando = c
+        ir(Pantalla.ADMIN_CULTIVO)
+    }
+
+    /** Guarda el cultivo nuevo o editado. Devuelve el mensaje de error, o null si se guardó. */
+    fun guardarCultivo(nombre: String, descripcion: String, foto: String?, activo: Boolean, reglas: ReglasVenta): String? {
+        val original = cultivoEditando
+        AdminCultivos.errorNombre(nombre, todosCultivos, original?.id)?.let { return it }
+        if (descripcion.trim().length > AdminCultivos.MAX_DESCRIPCION) return "La descripción admite máximo ${AdminCultivos.MAX_DESCRIPCION} caracteres."
+        if (!activo) AdminCultivos.errorDesactivar(original?.id, todosCultivos)?.let { return it }
+        db.guardarCultivo(original?.id, nombre, descripcion, foto, activo, reglas)
+        if (original?.foto != null && original.foto != foto) Fotos.borrar(getApplication(), original.foto)
+        todosCultivos = db.cultivos()
+        atras()
+        return null
+    }
+
+    /** Elimina un cultivo sin ventas. Devuelve el mensaje de error, o null si se eliminó. */
+    fun eliminarCultivo(c: Cultivo): String? {
+        AdminCultivos.errorEliminar(c, todosCultivos)?.let { return it }
+        db.eliminarCultivo(c.id)
+        Fotos.borrar(getApplication(), c.foto)
+        todosCultivos = db.cultivos()
+        atras()
+        return null
+    }
 }

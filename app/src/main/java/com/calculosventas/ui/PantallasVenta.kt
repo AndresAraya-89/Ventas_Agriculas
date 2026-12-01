@@ -16,10 +16,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,10 +46,8 @@ import com.calculosventas.BorradorPrecio
 import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
 import com.calculosventas.core.CATEGORIAS
-import com.calculosventas.core.CULTIVOS
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.esPesoAlto
-import com.calculosventas.core.Reglas
 import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.precioKiloDesdeQuintal
 import com.calculosventas.core.Formato
@@ -59,38 +62,62 @@ val FECHA: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
 // ============ Inicio ============
 
+/** Inicio: lista desplegable con los cultivos activos, en lugar de un botón por cultivo (RF-01). */
 @Composable
 fun PantallaInicio(vm: VentaViewModel) {
+    val elegido = vm.cultivoElegido
+    var abierta by remember { mutableStateOf(false) }
     PantallaBase(titulo = "Cálculos de Ventas", onAtras = null, subtitulo = "¿Qué cultivo vas a vender?") {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            CULTIVOS.chunked(2).forEach { fila ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    fila.forEach { c ->
-                        val sel = c == vm.cultivoElegido
-                        Surface(
-                            onClick = { vm.cultivoElegido = c },
-                            color = if (sel) Azul else Blanco,
-                            contentColor = if (sel) Blanco else Tinta,
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(2.dp, if (sel) Azul else AzulBorde),
-                            modifier = Modifier.weight(1f).heightIn(min = 110.dp),
-                        ) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    Modifier.size(40.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Surface(color = if (sel) Blanco else AzulClaro, shape = CircleShape, modifier = Modifier.size(40.dp)) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(c.take(1), color = Azul, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                        }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Cultivo", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Box {
+                    Surface(
+                        onClick = { abierta = true },
+                        shape = RoundedCornerShape(12.dp), color = Blanco, border = BorderStroke(1.5.dp, AzulBorde),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                            .semantics { contentDescription = "Cultivo: ${elegido?.nombre ?: "ninguno"}. Toque para cambiar." },
+                    ) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (elegido != null) FotoCultivo(elegido.foto, elegido.nombre, 44.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(elegido?.nombre ?: "No hay cultivos activos", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                if (elegido != null) Text(elegido.reglas.resumen, fontSize = 12.sp, color = TintaSuave)
+                            }
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, tint = Azul)
+                        }
+                    }
+                    DropdownMenu(expanded = abierta, onDismissRequest = { abierta = false }, containerColor = Blanco) {
+                        vm.cultivosActivos.forEach { c ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(c.nombre, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(c.reglas.resumen, fontSize = 12.sp, color = TintaSuave)
                                     }
-                                }
-                                Text(c, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                Text(Reglas.resumen(c), fontSize = 12.sp, lineHeight = 16.sp, color = if (sel) Blanco else TintaSuave)
+                                },
+                                leadingIcon = { FotoCultivo(c.foto, c.nombre, 40.dp) },
+                                onClick = { vm.cultivoElegidoId = c.id; abierta = false },
+                                modifier = Modifier.heightIn(min = 56.dp),
+                            )
+                        }
+                    }
+                }
+                Text("Viene seleccionado el cultivo de su última venta.", fontSize = 12.sp, color = TintaSuave)
+            }
+            if (elegido != null) {
+                Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FotoCultivo(elegido.foto, elegido.nombre, 96.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(elegido.nombre, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            if (elegido.descripcion.isNotBlank()) {
+                                Text(elegido.descripcion, fontSize = 13.sp, lineHeight = 18.sp, color = TintaSuave)
                             }
                         }
                     }
@@ -102,16 +129,20 @@ fun PantallaInicio(vm: VentaViewModel) {
                 Text("Cada categoría tiene su precio. Si la entrega trae primera y segunda, registre una venta por categoría.",
                     fontSize = 12.sp, color = TintaSuave)
             }
-            Tarjeta {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("Cultivo", "${vm.cultivoElegido} · ${vm.categoriaElegida}")
-                    Dato("Fecha (automática)", LocalDate.now().format(FECHA))
+            if (elegido != null) {
+                Tarjeta {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Dato("Nueva venta", "${elegido.nombre} · ${vm.categoriaElegida}")
+                        Dato("Fecha (automática)", LocalDate.now().format(FECHA))
+                    }
                 }
+                BotonPrincipal("Iniciar venta de ${elegido.nombre} de ${vm.categoriaElegida.lowercase()}", onClick = { vm.nuevaVenta() })
             }
-            BotonPrincipal("Iniciar venta de ${vm.cultivoElegido} de ${vm.categoriaElegida.lowercase()}", onClick = { vm.nuevaVenta() })
             BotonSecundario("Historial de ventas", onClick = { vm.ir(Pantalla.HISTORIAL) })
-            Text("AYUDA", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TintaSuave)
-            BotonSecundario("Manual de usuario", onClick = { vm.ir(Pantalla.MANUAL) })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BotonSecundario("Manual", onClick = { vm.ir(Pantalla.MANUAL) }, modifier = Modifier.weight(1f))
+                BotonSecundario("Administración", onClick = { vm.entrarAdministracion() }, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -202,7 +233,7 @@ fun PantallaBultos(vm: VentaViewModel) {
         ConfirmarPesoAlto(p, onSi = { guardar(); pesoAlto = null }, onCorregir = { pesoAlto = null })
     }
     if (corregir) {
-        CorregirVentaDialogo(venta, onGuardar = { cultivo, categoria -> vm.corregir(cultivo, categoria); corregir = false },
+        CorregirVentaDialogo(venta, vm.cultivosActivos, onGuardar = { cultivo, categoria -> vm.corregir(cultivo, categoria); corregir = false },
             onCancelar = { corregir = false })
     }
     borrar?.let { s ->
@@ -328,7 +359,9 @@ fun PantallaCastigo(vm: VentaViewModel) {
 fun PantallaResumen(vm: VentaViewModel) {
     val venta = vm.venta ?: return
     val tipo = venta.tipoCastigo
-    val permiteQuintal = Reglas.permiteQuintal(venta.cultivo)
+    val permiteQuintal = venta.reglas.permiteQuintal
+    // Con solo precio por quintal no hay nada que escoger (RF-48).
+    val ambos = permiteQuintal && venta.reglas.permiteKilo
     val opcionQuintal = "Por quintal (46 kg)"
     val opcionKilo = "Por kilo"
 
@@ -345,7 +378,7 @@ fun PantallaResumen(vm: VentaViewModel) {
     var avisoSinMuestras by remember { mutableStateOf(false) }
     SideEffect { vm.guardarBorrador(venta.id, BorradorPrecio(modoPrecio, quintalTxt, precioTxt, castigoTxt)) }
 
-    val porQuintal = permiteQuintal && modoPrecio == opcionQuintal
+    val porQuintal = permiteQuintal && (modoPrecio == opcionQuintal || !venta.reglas.permiteKilo)
     val quintal = if (porQuintal) Formato.leerPeso(quintalTxt) else null
     val precioKilo = if (!porQuintal) Formato.leerPeso(precioTxt) else null
     val castigoLeido = Formato.leerPesoOCero(castigoTxt)
@@ -376,7 +409,7 @@ fun PantallaResumen(vm: VentaViewModel) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Tarjeta {
                 Text("Precio de ${venta.categoria.lowercase()} (₡)", fontWeight = FontWeight.SemiBold)
-                if (permiteQuintal) Selector(listOf(opcionQuintal, opcionKilo), modoPrecio, { modoPrecio = it })
+                if (ambos) Selector(listOf(opcionQuintal, opcionKilo), modoPrecio, { modoPrecio = it })
                 if (porQuintal) {
                     CampoPeso(quintalTxt, { quintalTxt = it }, "Precio del quintal")
                     if (quintal != null) {
@@ -402,7 +435,7 @@ fun PantallaResumen(vm: VentaViewModel) {
                 }
                 TipoCastigo.NO_APLICA -> Tarjeta {
                     Text("Sin castigo", fontWeight = FontWeight.SemiBold)
-                    Text("El ${venta.cultivo.lowercase()} se selecciona a mano al pesarlo, por eso se pagan todos los kilos.",
+                    Text("Este cultivo se selecciona a mano al pesarlo, por eso se pagan todos los kilos.",
                         fontSize = 13.sp, color = TintaSuave)
                 }
                 TipoCastigo.MUESTRAS -> {}

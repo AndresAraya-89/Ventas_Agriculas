@@ -1,24 +1,22 @@
 package com.calculosventas.core
 
 import java.math.BigDecimal
+import java.text.Normalizer
 
-/** Cómo se castiga cada cultivo. */
+/** Cómo se castiga la venta. La [clave] es la de la regla en el catálogo (tabla reglas). */
 enum class TipoCastigo(val clave: String) {
-    /** Ñame y camote: se pesan muestras y el % sale de lo castigado en ellas (con peso real). */
+    /** Se pesan muestras y el % sale de lo castigado en ellas (con peso real). */
     MUESTRAS("muestras"),
-    /** Tiquisque: el comprador dice el % de una vez (ej. 5 %); no se pesan muestras. */
+    /** El comprador dice el % de una vez (ej. 5 %); no se pesan muestras. */
     ACORDADO("acordado"),
-    /** Ayote: se selecciona a mano al pesar, así que no hay castigo. */
+    /** Se selecciona a mano al pesar, así que no hay castigo. */
     NO_APLICA("no_aplica"),
 }
 
 /** Calidad del producto de la venta: cada categoría tiene su propio precio. */
 val CATEGORIAS = listOf("Primera", "Segunda", "Tercera")
 
-/** Cultivos que maneja la aplicación (catálogo de la tabla cultivos). */
-val CULTIVOS = listOf("Tiquisque", "Ayote", "Camote", "Ñame")
-
-/** Cómo dio el precio el comprador. Solo el tiquisque se negocia por quintal. */
+/** Cómo dio el precio el comprador. */
 enum class UnidadPrecio(val clave: String) {
     KILO("kilo"),
     QUINTAL("quintal");
@@ -40,35 +38,143 @@ val KILOS_POR_QUINTAL: BigDecimal = BigDecimal(46)
 /** Precio por kilo a partir del precio del quintal, con todos los decimales (100 000 ÷ 46). */
 fun precioKiloDesdeQuintal(precioQuintal: BigDecimal): BigDecimal = precioQuintal.divide(KILOS_POR_QUINTAL, MC)
 
-/**
- * Reglas de venta de cada cultivo:
- * - Ñame: bultos, castigo por muestras, precio por kilo.
- * - Camote: igual que el ñame, pero en cajas.
- * - Ayote: cajas, precio base por kilo, sin castigo.
- * - Tiquisque: bultos, % de castigo acordado, precio por quintal (46 kg) o por kilo.
- */
-object Reglas {
-    private fun clave(cultivo: String) = cultivo.trim().lowercase()
+// ======================= Catálogo de reglas (ERS 1.4, RN-14 y RN-17) =======================
 
-    fun castigoDe(cultivo: String): TipoCastigo = when (clave(cultivo)) {
-        "tiquisque" -> TipoCastigo.ACORDADO
-        "ayote" -> TipoCastigo.NO_APLICA
-        else -> TipoCastigo.MUESTRAS
+/** Grupo de una regla: bulto y castigo admiten una sola por cultivo; precio, una o varias. */
+enum class GrupoRegla(val clave: String, val titulo: String, val unica: Boolean) {
+    BULTO("bulto", "Bulto", true),
+    CASTIGO("castigo", "Castigo", true),
+    PRECIO("precio", "Precio", false),
+}
+
+/** Una regla del catálogo fijo: la [clave] la une con el comportamiento que la calcula aquí, en core. */
+data class Regla(val id: Int, val grupo: GrupoRegla, val clave: String, val nombre: String, val ayuda: String)
+
+object CatalogoReglas {
+    val TODAS: List<Regla> = listOf(
+        Regla(1, GrupoRegla.BULTO, "saco", "Saco", "Se entrega en sacos"),
+        Regla(2, GrupoRegla.BULTO, "caja", "Caja", "Se entrega en cajas"),
+        Regla(3, GrupoRegla.CASTIGO, "muestras", "Castigo por muestras", "Se pesan muestras y el % sale de lo castigado"),
+        Regla(4, GrupoRegla.CASTIGO, "acordado", "% de castigo acordado", "El comprador dice el % de una vez"),
+        Regla(5, GrupoRegla.CASTIGO, "no_aplica", "Sin castigo", "Se pagan todos los kilos"),
+        Regla(6, GrupoRegla.PRECIO, "kilo", "Precio por kilo", "El comprador da el precio del kilo"),
+        Regla(7, GrupoRegla.PRECIO, "quintal", "Precio por quintal (46 kg)", "Precio por kilo = quintal ÷ 46"),
+    )
+
+    fun del(grupo: GrupoRegla): List<Regla> = TODAS.filter { it.grupo == grupo }
+    fun porClave(clave: String): Regla = TODAS.first { it.clave == clave }
+}
+
+/**
+ * Reglas de venta de un cultivo, o la copia que guarda cada venta (RF-42).
+ * Siempre hay exactamente un bulto, un castigo y al menos una forma de precio (RN-14).
+ */
+data class ReglasVenta(val bulto: TipoBulto, val castigo: TipoCastigo, val precios: Set<UnidadPrecio>) {
+    init {
+        require(precios.isNotEmpty()) { "Marque al menos una forma de precio." }
     }
 
-    /** Solo el tiquisque se negocia también por quintal. */
-    fun permiteQuintal(cultivo: String): Boolean = clave(cultivo) == "tiquisque"
+    val permiteKilo: Boolean get() = UnidadPrecio.KILO in precios
+    val permiteQuintal: Boolean get() = UnidadPrecio.QUINTAL in precios
 
-    /** Si el cultivo de una venta se puede cambiar: solo sin muestras ni castigo acordado (RN-12). */
-    fun puedeCambiarCultivo(venta: Venta): Boolean = venta.muestras.isEmpty() && venta.castigoAcordado == null
+    /** Claves de las reglas, en el orden del catálogo (para guardarlas en la base de datos). */
+    val claves: List<String>
+        get() = listOf(bulto.clave, castigo.clave) + UnidadPrecio.entries.filter { it in precios }.map { it.clave }
 
-    /** Texto corto para la pantalla de inicio. */
-    fun resumen(cultivo: String): String {
-        val b = TipoBulto.de(cultivo).tituloPlural
-        return when (castigoDe(cultivo)) {
-            TipoCastigo.MUESTRAS -> "$b · castigo por muestras"
-            TipoCastigo.ACORDADO -> "$b · % acordado · quintal"
-            TipoCastigo.NO_APLICA -> "$b · sin castigo"
+    /** Pasos de la venta: con castigo por muestras hay un paso de castigo. */
+    val pasos: List<String>
+        get() = if (castigo == TipoCastigo.MUESTRAS) listOf(bulto.tituloPlural, "Castigo", "Calcular")
+        else listOf(bulto.tituloPlural, "Calcular")
+
+    /** Texto corto para la lista de cultivos (ej. «Sacos · % acordado · quintal»). */
+    val resumen: String
+        get() {
+            val castigoTxt = when (castigo) {
+                TipoCastigo.MUESTRAS -> "castigo por muestras"
+                TipoCastigo.ACORDADO -> "% acordado"
+                TipoCastigo.NO_APLICA -> "sin castigo"
+            }
+            val precioTxt = when {
+                permiteQuintal && permiteKilo -> " · quintal"
+                permiteQuintal -> " · solo quintal"
+                else -> ""
+            }
+            return "${bulto.tituloPlural} · $castigoTxt$precioTxt"
+        }
+
+    companion object {
+        /** Construye las reglas a partir de sus claves; falla si no cumplen RN-14. */
+        fun deClaves(claves: Collection<String>): ReglasVenta {
+            val reglas = claves.map { CatalogoReglas.porClave(it) }
+            fun unica(g: GrupoRegla): String {
+                val del = reglas.filter { it.grupo == g }
+                require(del.size == 1) { "Debe haber exactamente una regla de ${g.titulo.lowercase()}." }
+                return del.single().clave
+            }
+            val bulto = TipoBulto.entries.first { it.clave == unica(GrupoRegla.BULTO) }
+            val castigo = TipoCastigo.entries.first { it.clave == unica(GrupoRegla.CASTIGO) }
+            val precios = reglas.filter { it.grupo == GrupoRegla.PRECIO }.map { UnidadPrecio.de(it.clave) }.toSet()
+            return ReglasVenta(bulto, castigo, precios)
+        }
+
+        /** Configuración inicial de los cuatro cultivos con que se instala la aplicación (ERS, sección 2.1.1). */
+        val INICIALES: Map<String, ReglasVenta> = mapOf(
+            "Tiquisque" to ReglasVenta(TipoBulto.SACO, TipoCastigo.ACORDADO, setOf(UnidadPrecio.KILO, UnidadPrecio.QUINTAL)),
+            "Ayote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.NO_APLICA, setOf(UnidadPrecio.KILO)),
+            "Camote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO)),
+            "Ñame" to ReglasVenta(TipoBulto.SACO, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO)),
+        )
+    }
+}
+
+/** Un cultivo del catálogo administrable (tabla cultivos). [ventas] = cuántas ventas tiene. */
+data class Cultivo(
+    val id: Long,
+    val nombre: String,
+    val descripcion: String,
+    /** «recurso:nombre» para las fotos incluidas en la app, «archivo:nombre» para las tomadas; null sin foto. */
+    val foto: String?,
+    val activo: Boolean,
+    val reglas: ReglasVenta,
+    val ventas: Int = 0,
+)
+
+/** Texto sin mayúsculas, tildes ni espacios sobrantes, para comparar nombres y respuestas (RN-18, RN-19). La ñ se conserva. */
+fun normalizarTexto(s: String): String {
+    val sinMarcas = s.trim().lowercase().map { ch ->
+        if (ch == 'ñ') "ñ" else Normalizer.normalize(ch.toString(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+    }.joinToString("")
+    return sinMarcas.replace(Regex("\\s+"), " ")
+}
+
+/** Validaciones de la administración de cultivos (RF-47, RF-51). Devuelven el mensaje de error o null. */
+object AdminCultivos {
+    const val MAX_NOMBRE = 30
+    const val MAX_DESCRIPCION = 200
+
+    fun errorNombre(nombre: String, cultivos: List<Cultivo>, idActual: Long?): String? {
+        val n = normalizarTexto(nombre)
+        return when {
+            n.isEmpty() -> "Escriba el nombre del cultivo."
+            nombre.trim().length > MAX_NOMBRE -> "Máximo $MAX_NOMBRE caracteres."
+            cultivos.any { it.id != idActual && normalizarTexto(it.nombre) == n } -> "Ya existe un cultivo con ese nombre."
+            else -> null
         }
     }
+
+    /** Siempre debe quedar al menos un cultivo activo (RN-16). */
+    fun errorDesactivar(idActual: Long?, cultivos: List<Cultivo>): String? =
+        if (cultivos.none { it.activo && it.id != idActual }) "Debe quedar al menos un cultivo activo." else null
+
+    /** Un cultivo con ventas no se elimina: se desactiva (RN-16). */
+    fun errorEliminar(c: Cultivo, cultivos: List<Cultivo>): String? = when {
+        c.ventas > 0 -> "Este cultivo tiene ventas: puede desactivarlo, pero no eliminarlo."
+        c.activo -> errorDesactivar(c.id, cultivos)
+        else -> null
+    }
+}
+
+object Reglas {
+    /** Si el cultivo de una venta se puede cambiar: solo sin muestras ni castigo acordado (RN-12). */
+    fun puedeCambiarCultivo(venta: Venta): Boolean = venta.muestras.isEmpty() && venta.castigoAcordado == null
 }

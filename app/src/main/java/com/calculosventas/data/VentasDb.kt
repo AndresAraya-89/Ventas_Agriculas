@@ -5,19 +5,24 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.calculosventas.core.Bulto
+import com.calculosventas.core.Cultivo
+import com.calculosventas.core.EstadoSeguridad
 import com.calculosventas.core.Muestra
 import com.calculosventas.core.RegistroResultado
+import com.calculosventas.core.ReglasVenta
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.Venta
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.text.Collator
+import java.util.Locale
 
 /** Una venta tal como está guardada en el teléfono. */
 data class VentaGuardada(val venta: Venta, val calculada: Boolean)
 
 /**
- * Base de datos SQLite local (sin internet), modelo normalizado versión 3 (ver [Esquema]).
+ * Base de datos SQLite local (sin internet), modelo normalizado versión 4 (ver [Esquema]).
  * Los números se guardan como TEXTO para conservar exactamente lo que escribió el usuario (BigDecimal).
  * Cada cambio se guarda al momento, así no se pierde nada si se cierra la app.
  *
@@ -26,7 +31,11 @@ data class VentaGuardada(val venta: Venta, val calculada: Boolean)
  */
 class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, Esquema.VERSION) {
 
-    override fun onConfigure(db: SQLiteDatabase) {
+    /**
+     * Las llaves foráneas se encienden al abrir, después de crear o migrar: las migraciones
+     * reconstruyen tablas y SQLite no permite cambiar esa opción dentro de su transacción.
+     */
+    override fun onOpen(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
     }
 
@@ -37,32 +46,51 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         // Nunca se borran ventas del usuario: cada paso copia o agrega datos.
         if (oldVersion < 2) Esquema.MIGRAR_V1_A_V2.forEach(db::execSQL)
-        if (oldVersion < 3) {
-            Esquema.MIGRAR_V2_A_V3.forEach(db::execSQL)
-            registrarVentasCalculadas(db)
+        if (oldVersion < 3) Esquema.MIGRAR_V2_A_V3.forEach(db::execSQL)
+        if (oldVersion < 4) Esquema.MIGRAR_V3_A_V4.forEach(db::execSQL)
+        db.rawQuery("PRAGMA foreign_key_check", null).use { c ->
+            check(!c.moveToFirst()) { "La migración dejó referencias rotas en ${c.getString(0)}" }
         }
+        registrarVentasCalculadas(db)
     }
 
-    /** Después de migrar: guarda el registro histórico de las ventas que ya estaban calculadas. */
+    /** Después de migrar: guarda el registro histórico de las ventas calculadas que aún no lo tienen. */
     private fun registrarVentasCalculadas(db: SQLiteDatabase) {
         val ahora = LocalDateTime.now()
         val ids = mutableListOf<Long>()
-        db.rawQuery("SELECT id FROM ventas WHERE calculada = 1", null).use { c -> while (c.moveToNext()) ids += c.getLong(0) }
+        db.rawQuery("SELECT id FROM ventas WHERE calculada = 1 AND id NOT IN (SELECT venta_id FROM resultados_venta)", null)
+            .use { c -> while (c.moveToNext()) ids += c.getLong(0) }
         ids.forEach { id -> leer(db, id)?.let { guardarRegistro(db, id, it.venta.registrar(ahora)) } }
     }
 
     // ---------- Ventas ----------
 
-    fun crearVenta(cultivo: String, categoria: String, fecha: LocalDate): Long =
-        writableDatabase.insertOrThrow("ventas", null, ContentValues().apply {
-            put("cultivo_id", idCultivo(readableDatabase, cultivo))
-            put("categoria", categoria)
-            put("fecha", fecha.toString())
-        })
+    /** Crea la venta y le guarda una copia de las reglas que su cultivo tiene en este momento (RF-42). */
+    fun crearVenta(cultivoId: Long, categoria: String, fecha: LocalDate): Long {
+        val db = writableDatabase
+        var id = 0L
+        db.transaccion {
+            id = db.insertOrThrow("ventas", null, ContentValues().apply {
+                put("cultivo_id", cultivoId)
+                put("categoria", categoria)
+                put("fecha", fecha.toString())
+            })
+            copiarReglas(db, id, cultivoId)
+        }
+        return id
+    }
+
+    private fun copiarReglas(db: SQLiteDatabase, ventaId: Long, cultivoId: Long) {
+        db.delete("reglas_venta", "venta_id = ?", arrayOf(ventaId.toString()))
+        db.execSQL(
+            "INSERT INTO reglas_venta (venta_id, regla_id, grupo) SELECT ?, regla_id, grupo FROM reglas_cultivos WHERE cultivo_id = ?",
+            arrayOf<Any>(ventaId, cultivoId),
+        )
+    }
 
     /**
      * Guarda las condiciones de la venta y la marca como calculada, junto con su registro histórico.
-     * [castigoAcordado] solo aplica al tiquisque; si es null se borra.
+     * [castigoAcordado] solo aplica con castigo acordado; si es null se borra.
      */
     fun calcular(ventaId: Long, precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?) {
         val db = writableDatabase
@@ -86,21 +114,25 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
 
     /**
      * Corrige el cultivo y la categoría (RF-37). El que llama verifica que el cultivo se pueda cambiar
-     * (Reglas.puedeCambiarCultivo). Al cambiar de cultivo se reinicia el precio, porque cambia su forma.
+     * (Reglas.puedeCambiarCultivo). Al cambiar de cultivo, la venta toma las reglas del nuevo y se
+     * reinicia el precio, porque cambia su forma.
      */
-    fun corregir(ventaId: Long, cultivo: String, categoria: String) {
+    fun corregir(ventaId: Long, cultivoId: Long?, categoria: String) {
         val db = writableDatabase
         db.transaccion {
-            val actual = leer(db, ventaId, conRegistro = false)?.venta ?: return@transaccion
+            val actual = db.rawQuery("SELECT cultivo_id FROM ventas WHERE id = ?", arrayOf(ventaId.toString())).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else return@transaccion
+            }
             db.update("ventas", ContentValues().apply {
                 put("categoria", categoria)
-                if (cultivo != actual.cultivo) {
-                    put("cultivo_id", idCultivo(db, cultivo))
+                if (cultivoId != null && cultivoId != actual) {
+                    put("cultivo_id", cultivoId)
                     put("unidad_precio", UnidadPrecio.KILO.clave)
                     put("precio", "0")
                 }
                 put("calculada", 0)
             }, "id = ?", arrayOf(ventaId.toString()))
+            if (cultivoId != null && cultivoId != actual) copiarReglas(db, ventaId, cultivoId)
         }
     }
 
@@ -118,6 +150,12 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
         }
         return ids.mapNotNull { cargar(it) }
     }
+
+    /** Cultivo de la venta más reciente: el inicio lo trae seleccionado (RF-01). */
+    fun ultimoCultivoId(): Long? =
+        readableDatabase.rawQuery("SELECT cultivo_id FROM ventas ORDER BY id DESC LIMIT 1", null).use { c ->
+            if (c.moveToFirst()) c.getLong(0) else null
+        }
 
     private fun leer(db: SQLiteDatabase, ventaId: Long, conRegistro: Boolean = true): VentaGuardada? {
         db.rawQuery(
@@ -140,9 +178,17 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 castigoAcordado = c.getString(6)?.let { BigDecimal(it) },
                 categoria = c.getString(4),
                 registro = if (calculada && conRegistro) registro(db, ventaId) else null,
+                reglas = reglas(db, "reglas_venta", "venta_id", ventaId),
             )
             return VentaGuardada(venta, calculada)
         }
+    }
+
+    private fun reglas(db: SQLiteDatabase, tabla: String, columna: String, id: Long): ReglasVenta {
+        val claves = mutableListOf<String>()
+        db.rawQuery("SELECT r.clave FROM $tabla t JOIN reglas r ON r.id = t.regla_id WHERE t.$columna = ?", arrayOf(id.toString()))
+            .use { c -> while (c.moveToNext()) claves += c.getString(0) }
+        return ReglasVenta.deClaves(claves)
     }
 
     private fun bultos(db: SQLiteDatabase, ventaId: Long): List<Bulto> {
@@ -187,12 +233,6 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
             put("fecha_calculo", r.fechaCalculo.toString())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
-
-    private fun idCultivo(db: SQLiteDatabase, nombre: String): Long =
-        db.rawQuery("SELECT id FROM cultivos WHERE nombre = ?", arrayOf(nombre)).use { c ->
-            require(c.moveToFirst()) { "Cultivo desconocido: $nombre" }
-            c.getLong(0)
-        }
 
     /** Un cambio en bultos o muestras deja la venta «sin calcular» hasta volver a calcular. */
     private fun modificada(db: SQLiteDatabase, ventaId: Long) {
@@ -251,6 +291,93 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
     }
 
     fun eliminarMuestra(ventaId: Long, numero: Int) = eliminarYRenumerar("muestras", ventaId, numero)
+
+    // ---------- Cultivos (administración, RF-46 a RF-51) ----------
+
+    /** Orden alfabético en español: la Ñ va entre la N y la O (SQLite la pondría después de la Z). */
+    private val alfabetico = Collator.getInstance(Locale.forLanguageTag("es")).apply { strength = Collator.PRIMARY }
+
+    /** Todos los cultivos (o solo los activos), en orden alfabético, con sus reglas y cuántas ventas tienen. */
+    fun cultivos(soloActivos: Boolean = false): List<Cultivo> {
+        val db = readableDatabase
+        val lista = mutableListOf<Cultivo>()
+        db.rawQuery(
+            """SELECT c.id, c.nombre, c.descripcion, c.foto, c.activo,
+                      (SELECT COUNT(*) FROM ventas v WHERE v.cultivo_id = c.id)
+               FROM cultivos c ${if (soloActivos) "WHERE c.activo = 1" else ""}""",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                lista += Cultivo(
+                    id = id, nombre = c.getString(1), descripcion = c.getString(2) ?: "", foto = c.getString(3),
+                    activo = c.getInt(4) == 1, reglas = reglas(db, "reglas_cultivos", "cultivo_id", id), ventas = c.getInt(5),
+                )
+            }
+        }
+        return lista.sortedWith(compareBy(alfabetico) { it.nombre })
+    }
+
+    /**
+     * Crea (id = null) o actualiza un cultivo con sus reglas, en una transacción. Las validaciones de
+     * nombre y estado las hace AdminCultivos antes; la base de datos además impide nombres repetidos
+     * exactos y dos reglas del mismo grupo exclusivo. Devuelve el id.
+     */
+    fun guardarCultivo(id: Long?, nombre: String, descripcion: String, foto: String?, activo: Boolean, reglas: ReglasVenta): Long {
+        val db = writableDatabase
+        var cultivoId = id ?: 0L
+        db.transaccion {
+            val valores = ContentValues().apply {
+                put("nombre", nombre.trim())
+                put("descripcion", descripcion.trim().ifEmpty { null })
+                put("foto", foto)
+                put("activo", if (activo) 1 else 0)
+            }
+            if (id == null) cultivoId = db.insertOrThrow("cultivos", null, valores)
+            else db.update("cultivos", valores, "id = ?", arrayOf(id.toString()))
+            db.delete("reglas_cultivos", "cultivo_id = ?", arrayOf(cultivoId.toString()))
+            reglas.claves.forEach { clave ->
+                db.execSQL(
+                    "INSERT INTO reglas_cultivos (cultivo_id, regla_id, grupo) SELECT ?, id, grupo FROM reglas WHERE clave = ?",
+                    arrayOf<Any>(cultivoId, clave),
+                )
+            }
+        }
+        return cultivoId
+    }
+
+    /** Elimina un cultivo sin ventas (AdminCultivos.errorEliminar se revisa antes). */
+    fun eliminarCultivo(id: Long) {
+        writableDatabase.delete("cultivos", "id = ? AND NOT EXISTS (SELECT 1 FROM ventas WHERE cultivo_id = ?)",
+            arrayOf(id.toString(), id.toString()))
+    }
+
+    // ---------- Seguridad (PIN de la administración, RF-43 a RF-45 y RF-52) ----------
+
+    fun seguridad(): EstadoSeguridad? =
+        readableDatabase.rawQuery(
+            "SELECT pin_hash, pin_sal, pregunta, respuesta_hash, respuesta_sal, intentos_fallidos, bloqueado_hasta FROM seguridad WHERE id = 1",
+            null,
+        ).use { c ->
+            if (!c.moveToFirst()) null
+            else EstadoSeguridad(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getInt(5),
+                c.getString(6)?.let { LocalDateTime.parse(it) },
+            )
+        }
+
+    fun guardarSeguridad(e: EstadoSeguridad) {
+        writableDatabase.insertWithOnConflict("seguridad", null, ContentValues().apply {
+            put("id", 1)
+            put("pin_hash", e.pinHash)
+            put("pin_sal", e.pinSal)
+            put("pregunta", e.pregunta)
+            put("respuesta_hash", e.respuestaHash)
+            put("respuesta_sal", e.respuestaSal)
+            put("intentos_fallidos", e.intentosFallidos)
+            put("bloqueado_hasta", e.bloqueadoHasta?.toString())
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
 
     // ---------- Utilidades ----------
 

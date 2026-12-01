@@ -120,7 +120,7 @@ fun PantallaInforme(vm: VentaViewModel) {
         }
     }
     if (corregir) {
-        CorregirVentaDialogo(venta, onGuardar = { cultivo, categoria -> vm.corregir(cultivo, categoria); corregir = false },
+        CorregirVentaDialogo(venta, vm.cultivosActivos, onGuardar = { cultivo, categoria -> vm.corregir(cultivo, categoria); corregir = false },
             onCancelar = { corregir = false })
     }
 }

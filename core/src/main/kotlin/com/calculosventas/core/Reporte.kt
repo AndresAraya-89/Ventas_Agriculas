@@ -34,11 +34,13 @@ data class Venta(
     val categoria: String = CATEGORIAS.first(),
     /** Resultado guardado al calcular; si existe, manda sobre el cálculo en vivo. */
     val registro: RegistroResultado? = null,
+    /** Copia de las reglas del cultivo al crear la venta (RF-42): el cálculo nunca decide por el nombre. */
+    val reglas: ReglasVenta,
 ) {
     /** En qué se entrega el producto de esta venta (saco o caja). */
-    val tipoBulto: TipoBulto get() = TipoBulto.de(cultivo)
-    val tipoCastigo: TipoCastigo get() = Reglas.castigoDe(cultivo)
-    val porQuintal: Boolean get() = unidadPrecio == UnidadPrecio.QUINTAL && Reglas.permiteQuintal(cultivo)
+    val tipoBulto: TipoBulto get() = reglas.bulto
+    val tipoCastigo: TipoCastigo get() = reglas.castigo
+    val porQuintal: Boolean get() = unidadPrecio == UnidadPrecio.QUINTAL && reglas.permiteQuintal
 
     /** Precio del quintal (46 kg) cuando la venta es por quintal. */
     val precioQuintal: BigDecimal? get() = if (porQuintal) precio else null
@@ -75,25 +77,20 @@ data class Venta(
 
 /**
  * El bulto es el conjunto que contiene los kilos del producto; cada bulto tiene un peso en kilos.
- * Ñame y tiquisque se entregan en sacos; ayote y camote en cajas.
+ * Cada cultivo tiene su regla de bulto (en la configuración inicial: ñame y tiquisque en sacos, ayote y camote en cajas).
  */
 enum class TipoBulto(val singular: String, val plural: String, private val femenino: Boolean) {
     SACO("saco", "sacos", false),
     CAJA("caja", "cajas", true);
 
+    /** Clave de la regla en el catálogo (tabla reglas). */
+    val clave: String get() = singular
     val titulo: String get() = singular.replaceFirstChar { it.uppercase() }
     val tituloPlural: String get() = plural.replaceFirstChar { it.uppercase() }
     /** "Nuevo saco" / "Nueva caja". */
     val nuevo: String get() = if (femenino) "Nueva" else "Nuevo"
     /** "Los sacos" / "Las cajas". */
     val los: String get() = if (femenino) "Las" else "Los"
-
-    companion object {
-        fun de(cultivo: String): TipoBulto = when (cultivo.trim().lowercase()) {
-            "ayote", "camote" -> CAJA
-            else -> SACO
-        }
-    }
 }
 
 /** Un paso de la justificación: lo usa la pantalla y el texto de WhatsApp. */

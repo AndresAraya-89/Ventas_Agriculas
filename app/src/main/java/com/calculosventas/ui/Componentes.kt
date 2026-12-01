@@ -53,10 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calculosventas.core.CATEGORIAS
-import com.calculosventas.core.CULTIVOS
+import com.calculosventas.core.Cultivo
 import com.calculosventas.core.Formato
 import com.calculosventas.core.Reglas
-import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.Venta
 import java.math.BigDecimal
 
@@ -229,9 +228,12 @@ fun ConfirmarPesoAlto(peso: BigDecimal, onSi: () -> Unit, onCorregir: () -> Unit
     )
 }
 
-/** Corrección del cultivo y la categoría (RF-37). El cultivo solo se cambia sin muestras ni castigo. */
+/**
+ * Corrección del cultivo y la categoría (RF-37). El cultivo solo se cambia sin muestras ni castigo,
+ * y solo por otro cultivo activo; la venta toma entonces las reglas del nuevo cultivo.
+ */
 @Composable
-fun CorregirVentaDialogo(venta: Venta, onGuardar: (String, String) -> Unit, onCancelar: () -> Unit) {
+fun CorregirVentaDialogo(venta: Venta, cultivos: List<Cultivo>, onGuardar: (Long?, String) -> Unit, onCancelar: () -> Unit) {
     var cultivo by remember { mutableStateOf(venta.cultivo) }
     var categoria by remember { mutableStateOf(venta.categoria) }
     val puedeCultivo = Reglas.puedeCambiarCultivo(venta)
@@ -244,7 +246,7 @@ fun CorregirVentaDialogo(venta: Venta, onGuardar: (String, String) -> Unit, onCa
                 Selector(CATEGORIAS, categoria, { categoria = it })
                 Text("Cultivo", fontWeight = FontWeight.SemiBold)
                 if (puedeCultivo) {
-                    CULTIVOS.chunked(2).forEach { fila -> Selector(fila, cultivo, { cultivo = it }) }
+                    cultivos.map { it.nombre }.chunked(2).forEach { fila -> Selector(fila, cultivo, { cultivo = it }) }
                 } else {
                     Text("${venta.cultivo}. Elimine las muestras o el castigo para cambiar el cultivo.", color = TintaSuave, fontSize = 13.sp)
                 }
@@ -255,7 +257,12 @@ fun CorregirVentaDialogo(venta: Venta, onGuardar: (String, String) -> Unit, onCa
             }
         },
         confirmButton = {
-            TextButton(onClick = { onGuardar(cultivo, categoria) }, enabled = cultivo != venta.cultivo || categoria != venta.categoria) {
+            // null = el cultivo no cambia (aunque esté inactivo y no salga en la lista).
+            val nuevoCultivo = if (cultivo == venta.cultivo) null else cultivos.find { it.nombre == cultivo }?.id
+            TextButton(
+                onClick = { onGuardar(nuevoCultivo, categoria) },
+                enabled = nuevoCultivo != null || categoria != venta.categoria,
+            ) {
                 Text("Guardar", fontWeight = FontWeight.Bold)
             }
         },
@@ -333,10 +340,8 @@ fun Selector(opciones: List<String>, elegida: String, onElegir: (String) -> Unit
     }
 }
 
-/** Pasos de la venta según el cultivo: con muestras hay paso de castigo; si no, se pasa directo a calcular. */
-fun pasosDe(v: Venta): List<String> =
-    if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(v.tipoBulto.tituloPlural, "Castigo", "Calcular")
-    else listOf(v.tipoBulto.tituloPlural, "Calcular")
+/** Pasos de la venta según sus reglas: con castigo por muestras hay paso de castigo; si no, se pasa directo a calcular. */
+fun pasosDe(v: Venta): List<String> = v.reglas.pasos
 
 /** Comparte texto por WhatsApp; si no está instalado, abre el menú normal de compartir. */
 fun compartirTexto(context: Context, texto: String) {

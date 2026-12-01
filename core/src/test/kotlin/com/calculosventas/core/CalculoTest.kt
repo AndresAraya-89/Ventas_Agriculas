@@ -10,6 +10,14 @@ import kotlin.test.assertTrue
 
 private fun bd(s: String) = BigDecimal(s)
 
+/** Venta de prueba con las reglas iniciales de su cultivo (en la app, las reglas salen de la base de datos). */
+internal fun Venta(
+    id: Long, cultivo: String, fecha: LocalDate, precio: BigDecimal, bultos: List<Bulto>, muestras: List<Muestra>,
+    unidadPrecio: UnidadPrecio = UnidadPrecio.KILO, castigoAcordado: BigDecimal? = null,
+    categoria: String = CATEGORIAS.first(), registro: RegistroResultado? = null,
+) = Venta(id, cultivo, fecha, precio, bultos, muestras, unidadPrecio, castigoAcordado, categoria, registro,
+    ReglasVenta.INICIALES.getValue(cultivo))
+
 class RedondeoTest {
     @Test fun ejemplosDelUsuario() {
         assertEquals(bd("34"), redondearKilos(bd("34.42")))
@@ -110,11 +118,12 @@ class ReporteTest {
     }
 
     @Test fun bultoSegunCultivo() {
-        assertEquals(TipoBulto.SACO, TipoBulto.de("Ñame"))
-        assertEquals(TipoBulto.SACO, TipoBulto.de("Tiquisque"))
-        assertEquals(TipoBulto.CAJA, TipoBulto.de("Ayote"))
-        assertEquals(TipoBulto.CAJA, TipoBulto.de("Camote"))
-        val ayote = venta.copy(cultivo = "Ayote")
+        val ini = ReglasVenta.INICIALES
+        assertEquals(TipoBulto.SACO, ini.getValue("Ñame").bulto)
+        assertEquals(TipoBulto.SACO, ini.getValue("Tiquisque").bulto)
+        assertEquals(TipoBulto.CAJA, ini.getValue("Ayote").bulto)
+        assertEquals(TipoBulto.CAJA, ini.getValue("Camote").bulto)
+        val ayote = venta.copy(cultivo = "Ayote", reglas = ini.getValue("Ayote"))
         val t = Reporte.informeSimple(ayote)
         assertTrue(t.contains("*Cajas (2)*"))
         assertTrue(t.contains("Caja 1: 61.62 → 62 kg"))
@@ -129,12 +138,13 @@ class CultivosTest {
     private val diezQuintales = (1..10).map { Bulto(it, bd("46.00")) }
 
     @Test fun reglasPorCultivo() {
-        assertEquals(TipoCastigo.MUESTRAS, Reglas.castigoDe("Ñame"))
-        assertEquals(TipoCastigo.MUESTRAS, Reglas.castigoDe("Camote"))
-        assertEquals(TipoCastigo.NO_APLICA, Reglas.castigoDe("Ayote"))
-        assertEquals(TipoCastigo.ACORDADO, Reglas.castigoDe("Tiquisque"))
-        assertTrue(Reglas.permiteQuintal("Tiquisque"))
-        assertTrue(!Reglas.permiteQuintal("Ñame"))
+        val ini = ReglasVenta.INICIALES
+        assertEquals(TipoCastigo.MUESTRAS, ini.getValue("Ñame").castigo)
+        assertEquals(TipoCastigo.MUESTRAS, ini.getValue("Camote").castigo)
+        assertEquals(TipoCastigo.NO_APLICA, ini.getValue("Ayote").castigo)
+        assertEquals(TipoCastigo.ACORDADO, ini.getValue("Tiquisque").castigo)
+        assertTrue(ini.getValue("Tiquisque").permiteQuintal)
+        assertTrue(!ini.getValue("Ñame").permiteQuintal)
     }
 
     @Test fun tiquisquePorQuintalConCastigoAcordado() {
