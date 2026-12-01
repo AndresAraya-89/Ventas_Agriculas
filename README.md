@@ -19,6 +19,8 @@ App Android **sin internet** para productores agrícolas. Registra el peso de ca
   3. **Justificación del cálculo** de esa venta, para mostrarla al comprador.
 - **Navegación entre pasos:** la barra de pasos del encabezado (por ejemplo «1 Sacos · 2 Castigo · 3 Calcular») se puede tocar para ir directo a cualquier paso y revisar un dato, sin perder el precio ni el % escritos.
 - **Historial:** todas las ventas quedan guardadas en el teléfono (SQLite).
+- **Administración (con PIN):** desde la app se agregan productos nuevos con su foto y descripción, y se escogen sus reglas de venta: el bulto (saco o caja), el castigo (por muestras, % acordado o sin castigo) y el precio (por kilo, por quintal o los dos). Cada venta guarda una copia de sus reglas, así un cambio solo afecta las ventas nuevas. El PIN se recupera con una pregunta de seguridad y se bloquea 5 minutos tras 5 intentos fallidos.
+- **Inicio:** una lista desplegable con los productos activos, que trae seleccionado el de la última venta.
 - **Ayuda:** incluye un manual de usuario dentro de la app.
 
 ## Cómo se calcula
@@ -40,7 +42,7 @@ Los números se muestran con 2 decimales y los miles separados por espacios (2 5
 ## Tecnología
 
 - **Kotlin** con **Jetpack Compose** (Material 3), en una paleta azul y blanco.
-- **SQLite** (`SQLiteOpenHelper`) para el historial, sin servicios externos. Base de datos normalizada versión 3 (ERS, Apéndice C), con migración que conserva las ventas guardadas.
+- **SQLite** (`SQLiteOpenHelper`) para el historial, sin servicios externos. Base de datos normalizada versión 4 (ERS, Apéndice C), con migración que conserva las ventas guardadas.
 - Módulo **`core`** en Kotlin puro: cálculo, formato e informes, con pruebas unitarias. Se mantiene separado de Android para reutilizarlo en una futura versión de iPhone (Kotlin Multiplatform).
 - Requiere Android 8.0 o superior (minSdk 26).
 
@@ -54,8 +56,8 @@ core/   Lógica de cálculo, formato, informes y pruebas
 Necesita Android Studio o el JDK que trae Android Studio (JBR).
 
 ```powershell
-# Pruebas del cálculo
-.\gradlew.bat :core:test
+# Pruebas del cálculo, las reglas y el PIN; y de la base de datos y sus migraciones
+.\gradlew.bat :core:test :app:testDebugUnitTest
 
 # APK de prueba → app/build/outputs/apk/debug/app-debug.apk
 .\gradlew.bat :app:assembleDebug
@@ -69,5 +71,4 @@ En `Documentacion/` están la ERS (v1.4), las Historias de Usuario (v4), los Cas
 
 ## Próximamente
 
-- Módulo de administración (ERS 1.4): crear y editar productos con su foto y escoger sus reglas de venta (bulto, castigo y forma de precio) desde la app, con acceso protegido por PIN.
 - Versión para iPhone, compartiendo el módulo `core`.
