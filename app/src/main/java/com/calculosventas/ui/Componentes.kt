@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,11 +69,13 @@ fun PantallaBase(
     subtitulo: String? = null,
     /** Nombres de los pasos de la venta (dependen del cultivo, ver [pasosDe]). */
     pasos: List<String> = emptyList(),
+    /** Al tocar un paso de la barra (índice desde 0). Si es null, la barra solo informa. */
+    onPaso: ((Int) -> Unit)? = null,
     abajo: (@Composable ColumnScope.() -> Unit)? = null,
     contenido: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Blanco)) {
-        Encabezado(titulo, onAtras, paso, subtitulo, pasos)
+        Encabezado(titulo, onAtras, paso, subtitulo, pasos, onPaso)
         Column(Modifier.weight(1f).fillMaxWidth()) { contenido() }
         if (abajo != null) {
             HorizontalDivider(color = AzulBorde)
@@ -81,7 +88,10 @@ fun PantallaBase(
 }
 
 @Composable
-fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?, pasos: List<String> = emptyList()) {
+fun Encabezado(
+    titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: String?,
+    pasos: List<String> = emptyList(), onPaso: ((Int) -> Unit)? = null,
+) {
     Surface(color = Azul, contentColor = Blanco) {
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
@@ -100,17 +110,25 @@ fun Encabezado(titulo: String, onAtras: (() -> Unit)?, paso: Int?, subtitulo: St
             if (subtitulo != null) {
                 Text(subtitulo, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp), color = Blanco.copy(alpha = 0.95f))
             }
-            if (paso != null && pasos.isNotEmpty()) Pasos(paso, pasos)
+            if (paso != null && pasos.isNotEmpty()) Pasos(paso, pasos, onPaso)
         }
     }
 }
 
 @Composable
-private fun Pasos(paso: Int, pasos: List<String>) {
+private fun Pasos(paso: Int, pasos: List<String>, onPaso: ((Int) -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         pasos.forEachIndexed { i, paso0 -> val nombre = "${i + 1} $paso0"
             val activo = i + 1 == paso
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Cada paso se puede tocar para ir directo a esa pantalla (revisar los bultos o el castigo sin perder lo escrito).
+            val toque = if (onPaso != null && !activo) {
+                Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Tab, onClickLabel = "Ir a $paso0") { onPaso(i) }
+            } else Modifier
+            Column(
+                Modifier.weight(1f).then(toque).heightIn(min = 44.dp)
+                    .semantics { selected = activo }.padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Box(
                     Modifier.fillMaxWidth().height(4.dp)
                         .background(if (activo) Blanco else Blanco.copy(alpha = 0.35f), RoundedCornerShape(2.dp))

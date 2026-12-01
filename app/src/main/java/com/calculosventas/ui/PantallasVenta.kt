@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.calculosventas.BorradorPrecio
 import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
 import com.calculosventas.core.CATEGORIAS
@@ -133,7 +135,7 @@ fun PantallaBultos(vm: VentaViewModel) {
     val reales = venta.bultos.sumOf { it.pesoReal }
 
     PantallaBase(
-        titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasos = pasosDe(venta),
+        titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasos = pasosDe(venta), onPaso = vm::irAPaso,
         subtitulo = "Categoría: ${venta.categoria}",
         abajo = {
             if (venta.tipoCastigo == TipoCastigo.MUESTRAS) {
@@ -253,7 +255,7 @@ fun PantallaCastigo(vm: VentaViewModel) {
     val muestrasRedondeadas = venta.muestras.sumOf { it.redondeo }
 
     PantallaBase(
-        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasos = pasosDe(venta),
+        titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasos = pasosDe(venta), onPaso = vm::irAPaso,
         abajo = { BotonPrincipal("Continuar al resumen", onClick = { vm.ir(Pantalla.RESUMEN) }) },
     ) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -332,13 +334,16 @@ fun PantallaResumen(vm: VentaViewModel) {
 
     val hayPrecio = venta.precio.signum() > 0
     // Tiquisque: por defecto por quintal, salvo que la venta ya se guardó por kilo.
+    // Si el productor fue a revisar otro paso y volvió, se recupera lo que había escrito.
+    val previo = remember { vm.borrador(venta.id) }
     var modoPrecio by remember {
-        mutableStateOf(if (permiteQuintal && (venta.porQuintal || !hayPrecio)) opcionQuintal else opcionKilo)
+        mutableStateOf(previo?.modo ?: if (permiteQuintal && (venta.porQuintal || !hayPrecio)) opcionQuintal else opcionKilo)
     }
-    var quintalTxt by remember { mutableStateOf(if (venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
-    var precioTxt by remember { mutableStateOf(if (!venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
+    var quintalTxt by remember { mutableStateOf(previo?.quintal ?: if (venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
+    var precioTxt by remember { mutableStateOf(previo?.precio ?: if (!venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
+    var castigoTxt by remember { mutableStateOf(previo?.castigo ?: venta.castigoAcordado?.toPlainString() ?: "") }
     var avisoSinMuestras by remember { mutableStateOf(false) }
-    var castigoTxt by remember { mutableStateOf(venta.castigoAcordado?.toPlainString() ?: "") }
+    SideEffect { vm.guardarBorrador(venta.id, BorradorPrecio(modoPrecio, quintalTxt, precioTxt, castigoTxt)) }
 
     val porQuintal = permiteQuintal && modoPrecio == opcionQuintal
     val quintal = if (porQuintal) Formato.leerPeso(quintalTxt) else null
@@ -359,7 +364,7 @@ fun PantallaResumen(vm: VentaViewModel) {
     val calcular = { vm.calcular(precio, unidad, if (tipo == TipoCastigo.ACORDADO) castigo else null) }
 
     PantallaBase(
-        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = pasos.size, pasos = pasos,
+        titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = pasos.size, pasos = pasos, onPaso = vm::irAPaso,
         subtitulo = "${venta.cultivo} · ${venta.categoria}",
         abajo = {
             BotonPrincipal("Calcular", enabled = listo, onClick = {

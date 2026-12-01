@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import com.calculosventas.core.CATEGORIAS
+import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.Venta
 import com.calculosventas.data.VentaGuardada
@@ -14,6 +15,9 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 enum class Pantalla { INICIO, BULTOS, CASTIGO, RESUMEN, INFORME, COMPARTIR, HISTORIAL, MANUAL, JUSTIFICACION }
+
+/** Lo que el productor escribió en «Calcular» y aún no guardó; se conserva al ir y volver entre pasos. */
+data class BorradorPrecio(val modo: String, val quintal: String, val precio: String, val castigo: String)
 
 
 class VentaViewModel(app: Application) : AndroidViewModel(app) {
@@ -34,6 +38,29 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     var categoriaElegida by mutableStateOf(CATEGORIAS.first())
 
     // ---------- Navegación ----------
+
+    /** Pantallas de los pasos de la venta, en orden: el castigo solo existe si el cultivo usa muestras. */
+    private fun pantallasDePasos(v: Venta): List<Pantalla> =
+        if (v.tipoCastigo == TipoCastigo.MUESTRAS) listOf(Pantalla.BULTOS, Pantalla.CASTIGO, Pantalla.RESUMEN)
+        else listOf(Pantalla.BULTOS, Pantalla.RESUMEN)
+
+    /**
+     * Salta al paso [indice] (desde 0) al tocar la barra de pasos. La pila queda en el orden lógico
+     * (Bultos → Castigo → Calcular), así la flecha de volver sigue funcionando como siempre.
+     */
+    fun irAPaso(indice: Int) {
+        val v = venta ?: return
+        val pasos = pantallasDePasos(v)
+        val destino = pasos.getOrNull(indice) ?: return
+        if (pantalla == destino) return
+        val i = pila.indexOfFirst { it in pasos }
+        val base = if (i >= 0) pila.subList(0, i) else pila
+        pila = base + pasos.subList(0, indice + 1)
+    }
+
+    private val borradores = mutableMapOf<Long, BorradorPrecio>()
+    fun borrador(ventaId: Long): BorradorPrecio? = borradores[ventaId]
+    fun guardarBorrador(ventaId: Long, b: BorradorPrecio) { borradores[ventaId] = b }
 
     fun ir(p: Pantalla) {
         if (p == Pantalla.HISTORIAL) historial = db.listar()
@@ -91,7 +118,7 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
      * [castigoAcordado] solo para tiquisque.
      */
     fun calcular(precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?) {
-        conVenta { db.calcular(it, precio, unidad, castigoAcordado) }
+        conVenta { db.calcular(it, precio, unidad, castigoAcordado); borradores.remove(it) }
         irAlInforme()
     }
 
