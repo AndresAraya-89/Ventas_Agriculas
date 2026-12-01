@@ -65,8 +65,9 @@ También se puede abrir la carpeta en Android Studio y tocar **▶ Run**.
 
 ## Documentación
 
-En `Documentacion/` están la ERS (v1.3), las Historias de Usuario (v3), los Casos de Uso (v1.2), el Modelo de Dominio (v1.1) y los Diagramas de Procesos (v1.2). Los diagramas están en `Documentacion/Diagramas/`: casos de uso, modelo de dominio, procesos, bases de datos y C4.
+En `Documentacion/` están la ERS (v1.4), las Historias de Usuario (v4), los Casos de Uso (v1.3), el Modelo de Dominio (v1.2) y los Diagramas de Procesos (v1.3). Los diagramas están en `Documentacion/Diagramas/`: casos de uso, modelo de dominio, procesos, bases de datos y C4.
 
 ## Próximamente
 
+- Módulo de administración (ERS 1.4): crear y editar productos con su foto y escoger sus reglas de venta (bulto, castigo y forma de precio) desde la app, con acceso protegido por PIN.
 - Versión para iPhone, compartiendo el módulo `core`.
