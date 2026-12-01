@@ -17,6 +17,7 @@ App Android **sin internet** para productores agrícolas. Registra el peso de ca
   1. **Informe simple** con la lista de bultos. Es el que más se usa.
   2. **Respaldo JSON**, para pasarlo al Excel en casa.
   3. **Justificación del cálculo** de esa venta, para mostrarla al comprador.
+- **Navegación entre pasos:** la barra de pasos del encabezado (por ejemplo «1 Sacos · 2 Castigo · 3 Calcular») se puede tocar para ir directo a cualquier paso y revisar un dato, sin perder el precio ni el % escritos.
 - **Historial:** todas las ventas quedan guardadas en el teléfono (SQLite).
 - **Ayuda:** incluye un manual de usuario dentro de la app.
 
@@ -39,7 +40,7 @@ Los números se muestran con 2 decimales y los miles separados por espacios (2 5
 ## Tecnología
 
 - **Kotlin** con **Jetpack Compose** (Material 3), en una paleta azul y blanco.
-- **SQLite** (`SQLiteOpenHelper`) para el historial, sin servicios externos.
+- **SQLite** (`SQLiteOpenHelper`) para el historial, sin servicios externos. Base de datos normalizada versión 3 (ERS, Apéndice C), con migración que conserva las ventas guardadas.
 - Módulo **`core`** en Kotlin puro: cálculo, formato e informes, con pruebas unitarias. Se mantiene separado de Android para reutilizarlo en una futura versión de iPhone (Kotlin Multiplatform).
 - Requiere Android 8.0 o superior (minSdk 26).
 
@@ -64,9 +65,8 @@ También se puede abrir la carpeta en Android Studio y tocar **▶ Run**.
 
 ## Documentación
 
-En `Documentacion/` están la ERS (v1.2), las Historias de Usuario (v2), los Casos de Uso (v1.1), el Modelo de Dominio (v1.1) y los Diagramas de Procesos (v1.1). Los diagramas están en `Documentacion/Diagramas/`: casos de uso, modelo de dominio, procesos, bases de datos y C4.
+En `Documentacion/` están la ERS (v1.3), las Historias de Usuario (v3), los Casos de Uso (v1.2), el Modelo de Dominio (v1.1) y los Diagramas de Procesos (v1.2). Los diagramas están en `Documentacion/Diagramas/`: casos de uso, modelo de dominio, procesos, bases de datos y C4.
 
 ## Próximamente
 
-- Base de datos normalizada versión 3 (ERS, Apéndice C), con migración sin perder las ventas guardadas.
 - Versión para iPhone, compartiendo el módulo `core`.
