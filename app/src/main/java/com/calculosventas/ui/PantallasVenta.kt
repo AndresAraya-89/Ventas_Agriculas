@@ -4,13 +4,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -26,11 +31,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +62,7 @@ import com.calculosventas.core.Formato
 import com.calculosventas.core.Muestra
 import com.calculosventas.core.Bulto
 import com.calculosventas.core.redondearKilos
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -176,7 +185,7 @@ fun PantallaBultos(vm: VentaViewModel) {
             }
         },
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ListaDeslizable(Modifier.weight(1f), cabecera = {
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${b.nuevo} ${b.singular}", fontWeight = FontWeight.SemiBold)
@@ -206,14 +215,10 @@ fun PantallaBultos(vm: VentaViewModel) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Registro de ${b.plural}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Registro de ${b.plural} (${venta.bultos.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 TextButton(onClick = { corregir = true }) { Text("Cambiar cultivo o categoría", fontSize = 13.sp, color = Azul) }
             }
-        }
-        LazyColumn(
-            Modifier.weight(1f).padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        }) {
             items(venta.bultos.reversed(), key = { it.numero }) { s ->
                 FilaRegistro(
                     etiqueta = "${b.titulo} ${s.numero}",
@@ -239,6 +244,41 @@ fun PantallaBultos(vm: VentaViewModel) {
     borrar?.let { s ->
         ConfirmarBorrar("${b.titulo} ${s.numero} (${Formato.decimal(s.pesoReal)} kg). ${b.los} ${b.plural} siguientes se renumeran.",
             onSi = { vm.eliminarBulto(s.numero); borrar = null }, onNo = { borrar = null })
+    }
+}
+
+/**
+ * Lista que se desliza completa: la cabecera (agregar y totales) sube con los registros, así
+ * al revisar una venta grande (ej. 143 sacos) se ven muchos a la vez. Al bajar aparece un
+ * botón para volver arriba, donde se agrega el siguiente.
+ */
+@Composable
+private fun ListaDeslizable(
+    modifier: Modifier,
+    cabecera: @Composable () -> Unit,
+    registros: LazyListScope.() -> Unit,
+) {
+    val estado = rememberLazyListState()
+    val alcance = rememberCoroutineScope()
+    val lejosDeArriba by remember { derivedStateOf { estado.firstVisibleItemIndex > 0 } }
+    Box(modifier.fillMaxWidth()) {
+        LazyColumn(
+            Modifier.fillMaxSize(), state = estado,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 80.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "cabecera") {
+                Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { cabecera() }
+            }
+            registros()
+        }
+        if (lejosDeArriba) {
+            SmallFloatingActionButton(
+                onClick = { alcance.launch { estado.animateScrollToItem(0) } },
+                containerColor = Azul, contentColor = Blanco,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp), // al centro: no tapa el lápiz ni el bote
+            ) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Volver arriba") }
+        }
     }
 }
 
@@ -276,12 +316,12 @@ fun FilaRegistro(etiqueta: String, principal: String, secundario: String, onEdit
 fun PantallaCastigo(vm: VentaViewModel) {
     val venta = vm.venta ?: return
     var pesoTxt by remember { mutableStateOf("") }
-    var castigoTxt by remember { mutableStateOf("") }
+    var limpioTxt by remember { mutableStateOf("") }
     var editar by remember { mutableStateOf<Muestra?>(null) }
     var borrar by remember { mutableStateOf<Muestra?>(null) }
     val peso = Formato.leerPeso(pesoTxt)
-    val castigo = Formato.leerPesoOCero(castigoTxt)
-    val valido = peso != null && castigo != null && castigo <= peso
+    val limpio = Formato.leerPesoOCero(limpioTxt)
+    val valido = peso != null && limpio != null && limpio <= peso
     val r = venta.resultado
     val muestrasRedondeadas = venta.muestras.sumOf { it.redondeo }
 
@@ -289,30 +329,35 @@ fun PantallaCastigo(vm: VentaViewModel) {
         titulo = "Castigo · Muestras", onAtras = { vm.atras() }, paso = 2, pasos = pasosDe(venta), onPaso = vm::irAPaso,
         abajo = { BotonPrincipal("Continuar al resumen", onClick = { vm.ir(Pantalla.RESUMEN) }) },
     ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ListaDeslizable(Modifier.weight(1f), cabecera = {
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Nueva muestra", fontWeight = FontWeight.SemiBold)
                     Text("Muestra N.º ${venta.muestras.size + 1}", color = TintaSuave)
                 }
+                Text("1.ª pesada: el ${venta.tipoBulto.singular} de muestra completo. 2.ª pesada: sin lo castigado y limpio de tierra.",
+                    fontSize = 12.sp, color = TintaSuave)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CampoPeso(pesoTxt, { pesoTxt = it }, "Peso real (kg)", modifier = Modifier.weight(1f))
-                    CampoPeso(castigoTxt, { castigoTxt = it }, "Castigados", permitirCero = true, modifier = Modifier.weight(1f))
+                    CampoPeso(limpioTxt, { limpioTxt = it }, "Peso limpio (kg)", permitirCero = true, modifier = Modifier.weight(1f))
                 }
-                if (peso != null && castigo != null && castigo > peso) {
-                    Text("Los kilos castigados no pueden ser más que el peso de la muestra.", fontSize = 13.sp, color = AzulOscuro)
+                if (peso != null && limpio != null && limpio > peso) {
+                    Text("El peso limpio no puede ser más que el peso real.", fontSize = 13.sp, color = AzulOscuro)
                 }
                 if (valido) {
-                    val m = Muestra(0, peso!!, castigo!!)
+                    val m = Muestra.conPesoLimpio(0, peso!!, limpio!!)
                     Surface(color = Blanco, shape = RoundedCornerShape(10.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("A la lista: ${Formato.entero(m.redondeo)} kg", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("% muestra: ${Formato.porcentaje(m.porcentajeCastigo)}", fontSize = 14.sp, color = AzulOscuro)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Castigados: ${Formato.decimal(m.pesoReal)} − ${Formato.decimal(m.pesoLimpio)} = ${Formato.decimal(m.kilosCastigados)} kg",
+                                fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("% muestra: ${Formato.decimal(m.kilosCastigados)} × 100 ÷ ${Formato.decimal(m.pesoReal)} = ${Formato.porcentaje(m.porcentajeCastigo)}",
+                                fontSize = 14.sp, color = AzulOscuro)
+                            Text("A la lista: ${Formato.entero(m.redondeo)} kg", fontSize = 13.sp, color = TintaSuave)
                         }
                     }
                 }
                 BotonPrincipal("Agregar muestra", enabled = valido, onClick = {
-                    vm.agregarMuestra(peso!!, castigo!!); pesoTxt = ""; castigoTxt = ""
+                    vm.agregarMuestra(peso!!, peso - limpio!!); pesoTxt = ""; limpioTxt = ""
                 })
             }
             Tarjeta(color = Blanco, borde = true) {
@@ -327,16 +372,15 @@ fun PantallaCastigo(vm: VentaViewModel) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Registro de muestras", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("Registro de muestras (${venta.muestras.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text("Última agregada arriba", fontSize = 12.sp, color = TintaSuave)
             }
-        }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        }) {
             items(venta.muestras.reversed(), key = { it.numero }) { m ->
                 FilaRegistro(
                     etiqueta = "M${m.numero}",
-                    principal = "${Formato.entero(m.redondeo)} kg en lista",
-                    secundario = "Real ${Formato.decimal(m.pesoReal)} · Castigo ${Formato.decimal(m.kilosCastigados)} kg",
+                    principal = "Castigo ${Formato.decimal(m.kilosCastigados)} kg · ${Formato.porcentaje(m.porcentajeCastigo)}",
+                    secundario = "Real ${Formato.decimal(m.pesoReal)} − limpio ${Formato.decimal(m.pesoLimpio)} · ${Formato.entero(m.redondeo)} kg en lista",
                     onEditar = { editar = m }, onBorrar = { borrar = m },
                 )
             }
@@ -344,8 +388,8 @@ fun PantallaCastigo(vm: VentaViewModel) {
     }
 
     editar?.let { m ->
-        EditarPesoDialogo("Editar muestra ${m.numero}", m.pesoReal, m.kilosCastigados,
-            onGuardar = { p, c -> vm.editarMuestra(m.numero, p, c!!); editar = null }, onCancelar = { editar = null })
+        EditarPesoDialogo("Editar muestra ${m.numero}", m.pesoReal, m.pesoLimpio,
+            onGuardar = { p, l -> vm.editarMuestra(m.numero, p, p - l!!); editar = null }, onCancelar = { editar = null })
     }
     borrar?.let { m ->
         ConfirmarBorrar("Muestra ${m.numero} (${Formato.decimal(m.pesoReal)} kg). Las siguientes se renumeran.",

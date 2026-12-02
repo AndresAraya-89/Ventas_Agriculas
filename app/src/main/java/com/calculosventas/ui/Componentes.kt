@@ -284,32 +284,36 @@ fun ConfirmarBorrar(texto: String, onSi: () -> Unit, onNo: () -> Unit) {
     )
 }
 
-/** Diálogo para editar un peso (y opcionalmente los kilos castigados). */
+/** Diálogo para editar un peso (y, en una muestra, también su peso limpio). */
 @Composable
 fun EditarPesoDialogo(
     titulo: String,
     pesoInicial: BigDecimal,
-    castigoInicial: BigDecimal? = null,
+    limpioInicial: BigDecimal? = null,
     onGuardar: (BigDecimal, BigDecimal?) -> Unit,
     onCancelar: () -> Unit,
 ) {
-    var peso by remember { mutableStateOf(pesoInicial.toPlainString()) }
-    var castigo by remember { mutableStateOf(castigoInicial?.toPlainString() ?: "") }
+    var peso by remember { mutableStateOf(textoDosDecimales(pesoInicial)) }
+    var limpio by remember { mutableStateOf(limpioInicial?.let(::textoDosDecimales) ?: "") }
     val p = Formato.leerPeso(peso)
-    val c = if (castigoInicial != null) Formato.leerPesoOCero(castigo) else null
-    val ok = p != null && (castigoInicial == null || (c != null && c <= p))
+    val l = if (limpioInicial != null) Formato.leerPesoOCero(limpio) else null
+    val ok = p != null && (limpioInicial == null || (l != null && l <= p))
     AlertDialog(
         onDismissRequest = onCancelar,
         title = { Text(titulo) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampoPeso(peso, { peso = it }, "Peso real (kg)")
-                if (castigoInicial != null) CampoPeso(castigo, { castigo = it }, "Kilos castigados", permitirCero = true)
+                if (limpioInicial != null) CampoPeso(limpio, { limpio = it }, "Peso limpio (kg)", permitirCero = true)
                 if (p != null) Text("Redondeo: ${Formato.entero(com.calculosventas.core.redondearKilos(p))} kg", color = TintaSuave)
+                if (p != null && l != null) {
+                    if (l <= p) Text("Castigados: ${Formato.decimal(p)} − ${Formato.decimal(l)} = ${Formato.decimal(p - l)} kg", color = AzulOscuro)
+                    else Text("El peso limpio no puede ser más que el peso real.", color = AzulOscuro)
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (ok) onGuardar(p!!, c) }, enabled = ok) {
+            TextButton(onClick = { if (ok) onGuardar(p!!, l) }, enabled = ok) {
                 Text("Guardar", fontWeight = FontWeight.Bold)
             }
         },
@@ -355,3 +359,6 @@ fun compartirTexto(context: Context, texto: String) {
         context.startActivity(Intent.createChooser(base, "Compartir con…"))
     }
 }
+
+/** Peso para un campo de texto, siempre con 2 decimales (25.8 → «25.80»), sin recortar si trae más. */
+private fun textoDosDecimales(v: BigDecimal): String = (if (v.scale() < 2) v.setScale(2) else v).toPlainString()

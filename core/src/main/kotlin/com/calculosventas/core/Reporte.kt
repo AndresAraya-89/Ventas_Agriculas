@@ -141,11 +141,11 @@ object Reporte {
             }
             if (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.isNotEmpty()) {
                 appendLine()
-                appendLine("*Muestras (${venta.muestras.size})* peso real → redondeo · castigo")
+                appendLine("*Muestras (${venta.muestras.size})* peso real → redondeo · castigo (real − limpio)")
                 venta.muestras.forEach {
                     appendLine(
                         "Muestra ${it.numero}: ${f.decimal(it.pesoReal)} → ${f.entero(it.redondeo)} kg" +
-                            " · castigo ${f.decimal(it.kilosCastigados)} kg"
+                            " · castigo ${f.decimal(it.pesoReal)} − ${f.decimal(it.pesoLimpio)} = ${f.decimal(it.kilosCastigados)} kg"
                     )
                 }
             }
@@ -193,10 +193,13 @@ object Reporte {
                     "Porcentaje de castigo", "0.00 %", "No se tomaron muestras, por eso no hay castigo.",
                 ) else PasoJustificacion(
                     "Porcentaje de castigo",
-                    "${f.decimal(r.kilosCastigados)} ÷ ${f.decimal(r.kilosMuestra)} × 100 = ${f.porcentaje(r.porcentajeCastigo)}",
-                    "Se usa el peso REAL de las muestras. La muestra representa el lote: lo castigado en ella se aplica en la misma proporción al total.",
+                    "${f.decimal(r.kilosCastigados)} × 100 ÷ ${f.decimal(r.kilosMuestra)} = ${f.porcentaje(r.porcentajeCastigo)}",
+                    "Kilos castigados × 100 ÷ peso REAL de las muestras. Cada muestra se pesa, se apartan los castigados, " +
+                        "se limpia de tierra y se vuelve a pesar: lo castigado es la diferencia entre las dos pesadas. " +
+                        "La muestra representa el lote: lo castigado en ella se aplica en la misma proporción al total.",
                     venta.muestras.map {
-                        "Muestra ${it.numero}: ${f.decimal(it.kilosCastigados)} de ${f.decimal(it.pesoReal)} kg = ${f.porcentaje(it.porcentajeCastigo)}"
+                        "Muestra ${it.numero}: ${f.decimal(it.pesoReal)} − ${f.decimal(it.pesoLimpio)} = ${f.decimal(it.kilosCastigados)} kg castigados" +
+                            " → ${f.decimal(it.kilosCastigados)} × 100 ÷ ${f.decimal(it.pesoReal)} = ${f.porcentaje(it.porcentajeCastigo)}"
                     },
                 )
                 pasos += PasoJustificacion(
@@ -271,7 +274,7 @@ object Reporte {
             """    {"n": ${it.numero}, "peso": ${n(it.pesoReal)}, "redondeo": ${n(it.redondeo)}}"""
         }
         val muestras = if (venta.tipoCastigo != TipoCastigo.MUESTRAS) "" else venta.muestras.joinToString(",\n") {
-            """    {"n": ${it.numero}, "peso": ${n(it.pesoReal)}, "redondeo": ${n(it.redondeo)}, "kilos_castigados": ${n(it.kilosCastigados)}}"""
+            """    {"n": ${it.numero}, "peso": ${n(it.pesoReal)}, "redondeo": ${n(it.redondeo)}, "peso_limpio": ${n(it.pesoLimpio)}, "kilos_castigados": ${n(it.kilosCastigados)}}"""
         }
         return buildString {
             appendLine("{")

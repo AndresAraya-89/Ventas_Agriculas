@@ -156,3 +156,36 @@ class SeguridadTest {
         assertFailsWith<IllegalArgumentException> { Seguridad.crear("12", "¿?", "x") }
     }
 }
+
+/** Muestra con dos pesadas: el sistema resta y calcula el % (castigados × 100 ÷ peso real). */
+class MuestraPesoLimpioTest {
+    private fun bd(s: String) = BigDecimal(s)
+
+    @Test fun restaLasDosPesadasConDosDecimales() {
+        val m = Muestra.conPesoLimpio(1, bd("25.80"), bd("24.45"))
+        assertEquals(0, bd("1.35").compareTo(m.kilosCastigados))
+        assertEquals(0, bd("24.45").compareTo(m.pesoLimpio))
+        assertEquals("1.35", Formato.decimal(m.kilosCastigados))
+        assertEquals("5.23 %", Formato.porcentaje(m.porcentajeCastigo)) // 1.35 × 100 ÷ 25.80 = 5.2325…
+    }
+
+    @Test fun limpioIgualAlRealEsSinCastigo() {
+        val m = Muestra.conPesoLimpio(1, bd("30.10"), bd("30.10"))
+        assertEquals(0, m.kilosCastigados.signum())
+    }
+
+    @Test fun limpioMayorQueElRealNoSeAcepta() {
+        assertFailsWith<IllegalArgumentException> { Muestra.conPesoLimpio(1, bd("25.80"), bd("25.81")) }
+        assertFailsWith<IllegalArgumentException> { Muestra.conPesoLimpio(1, bd("25.80"), bd("-1")) }
+    }
+
+    @Test fun variasMuestrasSumanCastigadosSobrePesoReal() {
+        val muestras = listOf(
+            Muestra.conPesoLimpio(1, bd("25.80"), bd("24.45")), // 1.35
+            Muestra.conPesoLimpio(2, bd("24.20"), bd("23.55")), // 0.65
+        )
+        val r = CalculoVenta.calcular(bd("500"), emptyList(), muestras)
+        assertEquals(0, bd("2.00").compareTo(r.kilosCastigados))
+        assertEquals("4.00 %", Formato.porcentaje(r.porcentajeCastigo)) // 2.00 × 100 ÷ 50.00
+    }
+}

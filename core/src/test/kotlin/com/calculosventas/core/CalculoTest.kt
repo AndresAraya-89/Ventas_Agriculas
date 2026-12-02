@@ -105,7 +105,7 @@ class ReporteTest {
         val t = Reporte.informeSimple(venta)
         assertTrue(t.contains("VENTA #1 · ÑAME · PRIMERA · 28/11/2026"))
         assertTrue(t.contains("Saco 1: 61.62 → 62 kg"))
-        assertTrue(t.contains("Muestra 1: 23.34 → 23 kg · castigo 2.30 kg"))
+        assertTrue(t.contains("Muestra 1: 23.34 → 23 kg · castigo 23.34 − 21.04 = 2.30 kg"))
     }
 
     @Test fun justificacionUsaLosNumerosDeLaVenta() {
@@ -113,7 +113,7 @@ class ReporteTest {
         assertTrue(t.contains("Venta #1 · Ñame de primera · 28/11/2026"))
         assertTrue(t.contains("Sacos (2): 123 kg (peso real 123.02)"))
         assertTrue(t.contains("123 + 23 = 146 kg"))
-        assertTrue(t.contains("Muestra 1: 2.30 de 23.34 kg = 9.85 %"))
+        assertTrue(t.contains("Muestra 1: 23.34 − 21.04 = 2.30 kg castigados → 2.30 × 100 ÷ 23.34 = 9.85 %"))
         assertTrue(t.contains("146 × 9.85 % = 14.39 kg"))
     }
 

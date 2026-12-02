@@ -21,17 +21,33 @@ data class Bulto(val numero: Int, val pesoReal: BigDecimal) {
     val diferencia: BigDecimal get() = redondeo - pesoReal
 }
 
+/**
+ * Una muestra del castigo: se pesa el bulto de muestra (peso real), se apartan los productos
+ * castigados, se limpian todos de tierra y se vuelve a pesar (peso limpio).
+ * Kilos castigados = peso real − peso limpio. Los pesos llevan 2 decimales, así la resta es exacta.
+ */
 data class Muestra(val numero: Int, val pesoReal: BigDecimal, val kilosCastigados: BigDecimal) {
     init {
         require(pesoReal.signum() > 0) { "El peso de la muestra debe ser mayor que 0" }
         require(kilosCastigados.signum() >= 0) { "Los kilos castigados no pueden ser negativos" }
         require(kilosCastigados <= pesoReal) { "Los kilos castigados no pueden superar el peso de la muestra" }
     }
+    /** Peso de la muestra ya sin lo castigado y sin tierra (segunda pesada). */
+    val pesoLimpio: BigDecimal get() = pesoReal - kilosCastigados
     /** Peso que va a la lista general (se paga). */
     val redondeo: BigDecimal get() = redondearKilos(pesoReal)
     val diferencia: BigDecimal get() = redondeo - pesoReal
-    /** % de castigo de esta muestra, con su peso real. */
+    /** % de castigo de esta muestra: kilos castigados × 100 ÷ peso real. */
     val porcentajeCastigo: BigDecimal get() = kilosCastigados.multiply(CIEN).divide(pesoReal, MC)
+
+    companion object {
+        /** Muestra a partir de las dos pesadas: el sistema hace la resta (peso real − peso limpio). */
+        fun conPesoLimpio(numero: Int, pesoReal: BigDecimal, pesoLimpio: BigDecimal): Muestra {
+            require(pesoLimpio.signum() >= 0) { "El peso limpio no puede ser negativo" }
+            require(pesoLimpio <= pesoReal) { "El peso limpio no puede ser mayor que el peso real" }
+            return Muestra(numero, pesoReal, pesoReal - pesoLimpio)
+        }
+    }
 }
 
 /** Equivalente a una fila de la tabla "Ingresos por venta de fruto" del Excel, más el redondeo. */
@@ -64,7 +80,7 @@ object CalculoVenta {
 
         val kilosMuestra = muestras.sumOf { it.pesoReal }
         val kilosCastigados = muestras.sumOf { it.kilosCastigados }
-        // Excel: F = E * 100 / D
+        // % castigo = kilos castigados × 100 ÷ peso real de las muestras (Excel: F = E * 100 / D)
         val porcentaje = if (kilosMuestra.signum() == 0) BigDecimal.ZERO
         else kilosCastigados.multiply(CIEN).divide(kilosMuestra, MC)
 
