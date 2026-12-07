@@ -10,7 +10,7 @@ import java.sql.DriverManager
 import java.sql.SQLException
 
 /**
- * Prueba el esquema v4 y las migraciones v2 → v3 → v4 con SQLite real (sqlite-jdbc), sin emulador.
+ * Prueba el esquema v5 y las migraciones v2 → v3 → v4 → v5 con SQLite real (sqlite-jdbc), sin emulador.
  * Como en VentasDb, las migraciones corren con las llaves foráneas apagadas y después se encienden.
  */
 class EsquemaTest {
@@ -59,11 +59,16 @@ class EsquemaTest {
         exec("INSERT INTO muestras (venta_id, numero, peso, castigados) VALUES (1, 1, '23.34', '2.3'), (5, 1, '20', '1')")
     }
 
-    /** De la versión 2 a la 4, como lo hace VentasDb.onUpgrade. */
+    /** De la versión 2 a la 5, como lo hace VentasDb.onUpgrade. */
     private fun Connection.migrarTodo() {
+        migrarHastaV4()
+        Esquema.MIGRAR_V4_A_V5.forEach { exec(it) }
+        llavesOn()
+    }
+
+    private fun Connection.migrarHastaV4() {
         Esquema.MIGRAR_V2_A_V3.forEach { exec(it) }
         Esquema.MIGRAR_V3_A_V4.forEach { exec(it) }
-        llavesOn()
     }
 
     private fun Connection.reglasDe(tabla: String, columna: String, id: Int): List<String?> =
@@ -73,12 +78,14 @@ class EsquemaTest {
         conexion().use { c ->
             Esquema.CREAR.forEach { c.exec(it) }
             c.llavesOn()
-            assertEquals("7", c.uno("SELECT COUNT(*) FROM reglas"))
+            assertEquals("10", c.uno("SELECT COUNT(*) FROM reglas"))
             assertEquals(listOf("Tiquisque", "Ayote", "Camote", "Ñame"), c.filas("SELECT nombre FROM cultivos ORDER BY id").map { it[0] })
-            assertEquals(listOf("saco", "acordado", "kilo", "quintal"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
-            assertEquals(listOf("caja", "no_aplica", "kilo"), c.reglasDe("reglas_cultivos", "cultivo_id", 2))
-            assertEquals(listOf("caja", "muestras", "kilo"), c.reglasDe("reglas_cultivos", "cultivo_id", 3))
-            assertEquals(listOf("saco", "muestras", "kilo"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
+            assertEquals(listOf("saco", "kilo", "quintal", "kilos_quintal", "millar"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
+            assertEquals(listOf("caja", "no_aplica", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 2))
+            assertEquals(listOf("caja", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 3))
+            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
+            assertTrue(c.uno("SELECT descripcion FROM cultivos WHERE nombre = 'Tiquisque'")!!.contains("castiga unos kilos por cada quintal"))
+            assertTrue(c.filas("PRAGMA table_info(resultados_venta)").map { it[1] }.contains("total"))
             assertEquals(listOf("recurso:cultivo_name", "1"), c.filas("SELECT foto, activo FROM cultivos WHERE nombre = 'Ñame'")[0])
             assertTrue(c.uno("SELECT descripcion FROM cultivos WHERE nombre = 'Ayote'")!!.contains("no lleva castigo"))
             assertEquals("0", c.uno("SELECT COUNT(*) FROM seguridad"))
@@ -118,12 +125,11 @@ class EsquemaTest {
             // Los cultivos ya no tienen las reglas en columnas.
             val columnas = c.filas("PRAGMA table_info(cultivos)").map { it[1] }
             assertEquals(listOf("id", "nombre", "descripcion", "foto", "activo"), columnas)
-            assertEquals(listOf("saco", "acordado", "kilo", "quintal"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
-            // Cada venta recibió la copia de las reglas de su cultivo.
-            assertEquals(listOf("saco", "muestras", "kilo"), c.reglasDe("reglas_venta", "venta_id", 1))
-            assertEquals(listOf("saco", "acordado", "kilo", "quintal"), c.reglasDe("reglas_venta", "venta_id", 2))
-            assertEquals(listOf("caja", "no_aplica", "kilo"), c.reglasDe("reglas_venta", "venta_id", 3))
-            assertEquals("17", c.uno("SELECT COUNT(*) FROM reglas_venta")) // ñame 3 + tiquisque 4 + ayote 3 + tiquisque 4 + camote 3
+            // Cada venta recibió la copia de las reglas de su cultivo (y en la v5, «Ingreso exacto»).
+            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
+            assertEquals(listOf("saco", "acordado", "kilo", "quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 2))
+            assertEquals(listOf("caja", "no_aplica", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 3))
+            assertEquals("22", c.uno("SELECT COUNT(*) FROM reglas_venta")) // ñame 4 + tiquisque 5 + ayote 4 + tiquisque 5 + camote 4
             assertEquals("recurso:cultivo_tiquisque", c.uno("SELECT foto FROM cultivos WHERE id = 1"))
             // Las referencias de las tablas hijas apuntan a la tabla definitiva.
             assertFalse(c.uno("SELECT sql FROM sqlite_master WHERE name = 'ventas'")!!.contains("cultivos_v4"))
@@ -145,7 +151,9 @@ class EsquemaTest {
     @Test fun borrarUnaVentaBorraTodoLoSuyo() {
         conexion().use { c ->
             c.crearV2(); c.migrarTodo()
-            c.exec("INSERT INTO resultados_venta VALUES (1, '800', '146', '9.85', '14.38', '131.61', '105290.15', '2026-11-29T10:00')")
+            c.exec("""INSERT INTO resultados_venta (venta_id, precio_kilo, kilos_netos, porcentaje_castigo, kilos_descontados,
+                      kilos_totales, total, ingreso, fecha_calculo)
+                      VALUES (1, '800', '146', '9.85', '14.38', '131.61', '105290.15', '105290.15', '2026-11-29T10:00')""")
             c.exec("DELETE FROM ventas WHERE id = 1")
             c.exec("DELETE FROM ventas WHERE id = 2")
             assertEquals("0", c.uno("SELECT COUNT(*) FROM bultos WHERE venta_id IN (1, 2)"))
@@ -162,6 +170,9 @@ class EsquemaTest {
             c.falla("INSERT INTO bultos (venta_id, numero, peso_real) VALUES (3, 2, '0')")
             c.falla("INSERT INTO muestras (venta_id, numero, peso_real, kilos_castigados) VALUES (5, 2, '20', '21')")
             c.falla("INSERT INTO castigos_acordados (venta_id, porcentaje) VALUES (3, '101')")
+            c.falla("INSERT INTO castigos_quintal (venta_id, kilos_por_quintal) VALUES (3, '46')")
+            c.falla("INSERT INTO castigos_quintal (venta_id, kilos_por_quintal) VALUES (3, '-1')")
+            c.exec("INSERT INTO castigos_quintal (venta_id, kilos_por_quintal) VALUES (3, '45.99')")
             c.falla("INSERT INTO ventas (cultivo_id, categoria, fecha) VALUES (1, 'Cuarta', '2026-11-29')")
             c.falla("INSERT INTO ventas (cultivo_id, fecha, unidad_precio) VALUES (1, '2026-11-29', 'arroba')")
             c.falla("INSERT INTO bultos (venta_id, numero, peso_real) VALUES (99, 1, '20')") // venta inexistente
@@ -180,14 +191,57 @@ class EsquemaTest {
             c.falla("INSERT INTO reglas_cultivos VALUES (4, 4, 'castigo')")  // ni dos castigos
             c.falla("INSERT INTO reglas_cultivos VALUES (4, 2, 'precio')")   // el grupo debe coincidir con el catálogo
             c.exec("INSERT INTO reglas_cultivos VALUES (4, 7, 'precio')")    // precio: puede tener kilo y quintal
-            c.falla("INSERT INTO reglas (id, grupo, clave, nombre) VALUES (8, 'medida', 'arroba', 'Arroba')")
+            c.falla("INSERT INTO reglas_cultivos VALUES (4, 10, 'ingreso')")  // ni dos reglas de ingreso
+            c.falla("INSERT INTO reglas (id, grupo, clave, nombre) VALUES (11, 'medida', 'arroba', 'Arroba')")
             c.falla("INSERT INTO seguridad VALUES (2, 'h', 's', '¿?', 'h', 's', 0, NULL)") // una sola fila
             c.falla("INSERT INTO cultivos (nombre) VALUES ('Ñame')")         // nombre único
             // Borrar un cultivo borra sus reglas asignadas.
             c.exec("INSERT INTO cultivos (nombre) VALUES ('Yuca')")
             c.exec("INSERT INTO reglas_cultivos SELECT id, 2, 'bulto' FROM cultivos WHERE nombre = 'Yuca'")
             c.exec("DELETE FROM cultivos WHERE nombre = 'Yuca'")
-            assertEquals("14", c.uno("SELECT COUNT(*) FROM reglas_cultivos")) // 13 iniciales + el quintal del ñame
+            assertEquals("18", c.uno("SELECT COUNT(*) FROM reglas_cultivos")) // 17 iniciales + el quintal del ñame
+        }
+    }
+
+    @Test fun migracionV5PasaElTiquisqueAKilosPorQuintal() {
+        conexion().use { c ->
+            c.crearV2(); c.migrarHastaV4()
+            // En la v4, una venta calculada de tiquisque con % acordado y su registro histórico.
+            c.exec("""INSERT INTO resultados_venta VALUES (2, '2173.91', '92', '5', '4.6', '87.4', '190000', '2026-11-29T10:00')""")
+            Esquema.MIGRAR_V4_A_V5.forEach { c.exec(it) }
+            c.llavesOn()
+            assertEquals("10", c.uno("SELECT COUNT(*) FROM reglas"))
+            // El cultivo pasa a kilos por quintal e ingreso bajado al millar, con la descripción nueva.
+            assertEquals(listOf("saco", "kilo", "quintal", "kilos_quintal", "millar"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
+            assertTrue(c.uno("SELECT descripcion FROM cultivos WHERE id = 1")!!.contains("castiga unos kilos por cada quintal"))
+            // Los demás cultivos reciben «Ingreso exacto».
+            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
+            // Sus ventas anteriores conservan el % acordado y su monto (RN-15).
+            assertEquals(listOf("saco", "acordado", "kilo", "quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 2))
+            assertEquals(listOf(listOf("190000", "190000")), c.filas("SELECT total, ingreso FROM resultados_venta WHERE venta_id = 2"))
+            assertEquals("0", c.uno("SELECT COUNT(*) FROM castigos_quintal"))
+            assertEquals("0", c.uno("SELECT COUNT(*) FROM sqlite_master WHERE name = 'reglas_v5'"))
+            assertFalse(c.uno("SELECT sql FROM sqlite_master WHERE name = 'reglas_cultivos'")!!.contains("reglas_v5"))
+            // Una venta nueva puede guardar su castigo por quintal.
+            c.exec("INSERT INTO ventas (id, cultivo_id, fecha) VALUES (10, 1, '2026-12-06')")
+            c.exec("INSERT INTO castigos_quintal VALUES (10, '5')")
+        }
+    }
+
+    @Test fun migracionV5RespetaReglasCambiadasPorElProductor() {
+        conexion().use { c ->
+            c.crearV2(); c.migrarHastaV4()
+            // El productor ya había cambiado el tiquisque a castigo por muestras y le había escrito su descripción.
+            c.exec("UPDATE reglas_cultivos SET regla_id = 3 WHERE cultivo_id = 1 AND grupo = 'castigo'")
+            c.exec("UPDATE cultivos SET descripcion = 'Mi tiquisque' WHERE id = 1")
+            // Un cultivo propio con % acordado no se toca.
+            c.exec("INSERT INTO cultivos (id, nombre, activo) VALUES (5, 'Yuca', 1)")
+            c.exec("INSERT INTO reglas_cultivos VALUES (5, 1, 'bulto'), (5, 4, 'castigo'), (5, 6, 'precio')")
+            Esquema.MIGRAR_V4_A_V5.forEach { c.exec(it) }
+            c.llavesOn()
+            assertEquals(listOf("saco", "muestras", "kilo", "quintal", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
+            assertEquals("Mi tiquisque", c.uno("SELECT descripcion FROM cultivos WHERE id = 1"))
+            assertEquals(listOf("saco", "acordado", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 5))
         }
     }
 }

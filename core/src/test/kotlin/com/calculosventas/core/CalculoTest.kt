@@ -15,8 +15,13 @@ internal fun Venta(
     id: Long, cultivo: String, fecha: LocalDate, precio: BigDecimal, bultos: List<Bulto>, muestras: List<Muestra>,
     unidadPrecio: UnidadPrecio = UnidadPrecio.KILO, castigoAcordado: BigDecimal? = null,
     categoria: String = CATEGORIAS.first(), registro: RegistroResultado? = null,
-) = Venta(id, cultivo, fecha, precio, bultos, muestras, unidadPrecio, castigoAcordado, categoria, registro,
+    castigoQuintal: BigDecimal? = null,
+) = Venta(id, cultivo, fecha, precio, bultos, muestras, unidadPrecio, castigoAcordado, castigoQuintal, categoria, registro,
     ReglasVenta.INICIALES.getValue(cultivo))
+// Con otras reglas se usa el constructor de Venta (parámetro «reglas»).
+
+/** Reglas de un cultivo con «% acordado» (era la del tiquisque hasta la versión 1.4). */
+internal val SACOS_ACORDADO = ReglasVenta(TipoBulto.SACO, TipoCastigo.ACORDADO, setOf(UnidadPrecio.KILO, UnidadPrecio.QUINTAL))
 
 class RedondeoTest {
     @Test fun ejemplosDelUsuario() {
@@ -142,14 +147,16 @@ class CultivosTest {
         assertEquals(TipoCastigo.MUESTRAS, ini.getValue("Ñame").castigo)
         assertEquals(TipoCastigo.MUESTRAS, ini.getValue("Camote").castigo)
         assertEquals(TipoCastigo.NO_APLICA, ini.getValue("Ayote").castigo)
-        assertEquals(TipoCastigo.ACORDADO, ini.getValue("Tiquisque").castigo)
+        assertEquals(TipoCastigo.KILOS_QUINTAL, ini.getValue("Tiquisque").castigo)
+        assertEquals(RedondeoIngreso.MILLAR, ini.getValue("Tiquisque").ingreso)
+        assertEquals(RedondeoIngreso.EXACTO, ini.getValue("Ñame").ingreso)
         assertTrue(ini.getValue("Tiquisque").permiteQuintal)
         assertTrue(!ini.getValue("Ñame").permiteQuintal)
     }
 
     @Test fun tiquisquePorQuintalConCastigoAcordado() {
         val v = Venta(5, "Tiquisque", fecha, bd("100000"), diezQuintales, emptyList(),
-            unidadPrecio = UnidadPrecio.QUINTAL, castigoAcordado = bd("5"), categoria = "Segunda")
+            unidadPrecio = UnidadPrecio.QUINTAL, castigoAcordado = bd("5"), categoria = "Segunda", reglas = SACOS_ACORDADO)
         val r = v.resultado
         assertEquals("₡2 173.91", Formato.colones(r.precioPorKilo)) // 100 000 ÷ 46
         assertEquals("460", Formato.entero(r.kilosNetos))
@@ -166,7 +173,7 @@ class CultivosTest {
     }
 
     @Test fun tiquisquePorKilo() {
-        val v = Venta(6, "Tiquisque", fecha, bd("2000"), diezQuintales, emptyList(), castigoAcordado = bd("5"))
+        val v = Venta(6, "Tiquisque", fecha, bd("2000"), diezQuintales, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO)
         assertEquals("₡874 000.00", Formato.colones(v.resultado.ingreso)) // 437 × 2 000
         assertTrue(Reporte.json(v).contains(""""precio_quintal": null"""))
     }
@@ -211,14 +218,14 @@ class CultivosTest {
         )
         assertEquals(
             listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Precio por kilo", "Ingreso"),
-            titulos(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"))),
+            titulos(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"), reglas = SACOS_ACORDADO)),
         )
         assertEquals(
             listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
-            titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"))),
+            titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO)),
         )
         assertTrue(Reporte.justificacion(Venta(3, "Ayote", fecha, bd("125"), s, m)).contains("No aplica castigo"))
-        assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5")))
+        assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"), reglas = SACOS_ACORDADO))
             .contains("lo indicó el comprador"))
     }
 }
@@ -232,7 +239,7 @@ class RevisionV12Test {
         val t = Reporte.informeSimple(Venta(1, "Ñame", fecha, bd("800"), s, m))
         assertTrue(t.contains("Kilos castigados en muestras: 2.30"))
         assertTrue(t.contains("Kilos descontados: 14.39"))
-        val q = Reporte.informeSimple(Venta(2, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5")))
+        val q = Reporte.informeSimple(Venta(2, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO))
         assertTrue(q.contains("Kilos descontados: 6.15")) // 123 × 5 %
         assertTrue(!q.contains("Kilos castigados"))
     }
@@ -267,7 +274,8 @@ class RevisionV12Test {
     @Test fun cambioDeCultivo() {
         assertTrue(Reglas.puedeCambiarCultivo(Venta(1, "Ñame", fecha, bd("800"), s, emptyList())))
         assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Ñame", fecha, bd("800"), s, m)))
-        assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Tiquisque", fecha, bd("800"), s, emptyList(), castigoAcordado = bd("0"))))
+        assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Tiquisque", fecha, bd("800"), s, emptyList(), castigoAcordado = bd("0"), reglas = SACOS_ACORDADO)))
+        assertTrue(!Reglas.puedeCambiarCultivo(Venta(1, "Tiquisque", fecha, bd("800"), s, emptyList(), castigoQuintal = bd("5"))))
     }
 
     @Test fun unidadDesdeClave() {

@@ -22,7 +22,7 @@ import java.util.Locale
 data class VentaGuardada(val venta: Venta, val calculada: Boolean)
 
 /**
- * Base de datos SQLite local (sin internet), modelo normalizado versión 4 (ver [Esquema]).
+ * Base de datos SQLite local (sin internet), modelo normalizado versión 5 (ver [Esquema]).
  * Los números se guardan como TEXTO para conservar exactamente lo que escribió el usuario (BigDecimal).
  * Cada cambio se guarda al momento, así no se pierde nada si se cierra la app.
  *
@@ -48,6 +48,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
         if (oldVersion < 2) Esquema.MIGRAR_V1_A_V2.forEach(db::execSQL)
         if (oldVersion < 3) Esquema.MIGRAR_V2_A_V3.forEach(db::execSQL)
         if (oldVersion < 4) Esquema.MIGRAR_V3_A_V4.forEach(db::execSQL)
+        if (oldVersion < 5) Esquema.MIGRAR_V4_A_V5.forEach(db::execSQL)
         db.rawQuery("PRAGMA foreign_key_check", null).use { c ->
             check(!c.moveToFirst()) { "La migración dejó referencias rotas en ${c.getString(0)}" }
         }
@@ -90,9 +91,10 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
 
     /**
      * Guarda las condiciones de la venta y la marca como calculada, junto con su registro histórico.
-     * [castigoAcordado] solo aplica con castigo acordado; si es null se borra.
+     * [castigoAcordado] solo con castigo «% acordado» y [castigoQuintal] solo con «Kilos por quintal»;
+     * el que venga null se borra.
      */
-    fun calcular(ventaId: Long, precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?) {
+    fun calcular(ventaId: Long, precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?, castigoQuintal: BigDecimal?) {
         val db = writableDatabase
         db.transaccion {
             db.update("ventas", ContentValues().apply {
@@ -105,6 +107,13 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 db.insertOrThrow("castigos_acordados", null, ContentValues().apply {
                     put("venta_id", ventaId)
                     put("porcentaje", castigoAcordado.toPlainString())
+                })
+            }
+            db.delete("castigos_quintal", "venta_id = ?", arrayOf(ventaId.toString()))
+            if (castigoQuintal != null) {
+                db.insertOrThrow("castigos_quintal", null, ContentValues().apply {
+                    put("venta_id", ventaId)
+                    put("kilos_por_quintal", castigoQuintal.toPlainString())
                 })
             }
             val venta = leer(db, ventaId, conRegistro = false)?.venta ?: return@transaccion
@@ -157,11 +166,24 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
             if (c.moveToFirst()) c.getLong(0) else null
         }
 
+    /**
+     * Castigo por quintal de la venta anterior del mismo cultivo (RF-53): el campo viene con ese valor
+     * para no digitar el mismo número en cada venta. Null si no hay una venta anterior con ese castigo.
+     */
+    fun castigoQuintalAnterior(ventaId: Long): BigDecimal? =
+        readableDatabase.rawQuery(
+            """SELECT cq.kilos_por_quintal FROM castigos_quintal cq JOIN ventas v ON v.id = cq.venta_id
+               WHERE v.cultivo_id = (SELECT cultivo_id FROM ventas WHERE id = ?) AND v.id <> ?
+               ORDER BY v.id DESC LIMIT 1""",
+            arrayOf(ventaId.toString(), ventaId.toString()),
+        ).use { c -> if (c.moveToFirst()) BigDecimal(c.getString(0)) else null }
+
     private fun leer(db: SQLiteDatabase, ventaId: Long, conRegistro: Boolean = true): VentaGuardada? {
         db.rawQuery(
-            """SELECT c.nombre, v.fecha, v.precio, v.unidad_precio, v.categoria, v.calculada, ca.porcentaje
+            """SELECT c.nombre, v.fecha, v.precio, v.unidad_precio, v.categoria, v.calculada, ca.porcentaje, cq.kilos_por_quintal
                FROM ventas v JOIN cultivos c ON c.id = v.cultivo_id
                LEFT JOIN castigos_acordados ca ON ca.venta_id = v.id
+               LEFT JOIN castigos_quintal cq ON cq.venta_id = v.id
                WHERE v.id = ?""",
             arrayOf(ventaId.toString()),
         ).use { c ->
@@ -176,6 +198,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 muestras = muestras(db, ventaId),
                 unidadPrecio = UnidadPrecio.de(c.getString(3)),
                 castigoAcordado = c.getString(6)?.let { BigDecimal(it) },
+                castigoQuintal = c.getString(7)?.let { BigDecimal(it) },
                 categoria = c.getString(4),
                 registro = if (calculada && conRegistro) registro(db, ventaId) else null,
                 reglas = reglas(db, "reglas_venta", "venta_id", ventaId),
@@ -209,7 +232,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
 
     private fun registro(db: SQLiteDatabase, ventaId: Long): RegistroResultado? =
         db.rawQuery(
-            """SELECT precio_kilo, kilos_netos, porcentaje_castigo, kilos_descontados, kilos_totales, ingreso, fecha_calculo
+            """SELECT precio_kilo, kilos_netos, porcentaje_castigo, kilos_descontados, kilos_totales, total, ingreso, fecha_calculo
                FROM resultados_venta WHERE venta_id = ?""",
             arrayOf(ventaId.toString()),
         ).use { c ->
@@ -217,7 +240,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
             else RegistroResultado(
                 BigDecimal(c.getString(0)), BigDecimal(c.getString(1)), BigDecimal(c.getString(2)),
                 BigDecimal(c.getString(3)), BigDecimal(c.getString(4)), BigDecimal(c.getString(5)),
-                LocalDateTime.parse(c.getString(6)),
+                BigDecimal(c.getString(6)), LocalDateTime.parse(c.getString(7)),
             )
         }
 
@@ -229,6 +252,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
             put("porcentaje_castigo", r.porcentajeCastigo.toPlainString())
             put("kilos_descontados", r.kilosDescontados.toPlainString())
             put("kilos_totales", r.kilosTotales.toPlainString())
+            put("total", r.total.toPlainString())
             put("ingreso", r.ingreso.toPlainString())
             put("fecha_calculo", r.fechaCalculo.toString())
         }, SQLiteDatabase.CONFLICT_REPLACE)

@@ -151,12 +151,15 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Guarda las condiciones, calcula y guarda el registro histórico del resultado (RF-40).
-     * [castigoAcordado] solo con castigo acordado.
+     * [castigoAcordado] solo con «% acordado»; [castigoQuintal] solo con «Kilos por quintal».
      */
-    fun calcular(precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?) {
-        conVenta { db.calcular(it, precio, unidad, castigoAcordado); borradores.remove(it) }
+    fun calcular(precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?, castigoQuintal: BigDecimal?) {
+        conVenta { db.calcular(it, precio, unidad, castigoAcordado, castigoQuintal); borradores.remove(it) }
         irAlInforme()
     }
+
+    /** Castigo por quintal de la venta anterior del mismo cultivo, para llenar el campo (RF-53). */
+    fun castigoQuintalAnterior(ventaId: Long): BigDecimal? = db.castigoQuintalAnterior(ventaId)
 
     /** Corrige el cultivo ([cultivoId] null = no cambia) y la categoría (RF-37). La venta queda sin calcular. */
     fun corregir(cultivoId: Long?, categoria: String) = conVenta { db.corregir(it, cultivoId, categoria) }

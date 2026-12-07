@@ -62,6 +62,7 @@ import com.calculosventas.core.CatalogoReglas
 import com.calculosventas.core.GrupoRegla
 import com.calculosventas.core.Regla
 import com.calculosventas.core.ReglasVenta
+import com.calculosventas.core.RedondeoIngreso
 import com.calculosventas.core.Seguridad
 import com.calculosventas.core.TipoBulto
 import com.calculosventas.core.TipoCastigo
@@ -363,6 +364,7 @@ fun PantallaCultivo(vm: VentaViewModel) {
     var activo by remember { mutableStateOf(original?.activo ?: true) }
     var bulto by remember { mutableStateOf(original?.reglas?.bulto ?: TipoBulto.SACO) }
     var castigo by remember { mutableStateOf(original?.reglas?.castigo ?: TipoCastigo.MUESTRAS) }
+    var ingreso by remember { mutableStateOf(original?.reglas?.ingreso ?: RedondeoIngreso.EXACTO) }
     var kilo by remember { mutableStateOf(original?.reglas?.permiteKilo ?: true) }
     var quintal by remember { mutableStateOf(original?.reglas?.permiteQuintal ?: false) }
     var mensaje by remember { mutableStateOf<String?>(null) }
@@ -388,7 +390,7 @@ fun PantallaCultivo(vm: VentaViewModel) {
     }
 
     val precios = buildSet { if (kilo) add(UnidadPrecio.KILO); if (quintal) add(UnidadPrecio.QUINTAL) }
-    val reglas = if (precios.isEmpty()) null else ReglasVenta(bulto, castigo, precios)
+    val reglas = if (precios.isEmpty()) null else ReglasVenta(bulto, castigo, precios, ingreso)
     val errorNombre = if (nombre.isBlank()) null else AdminCultivos.errorNombre(nombre, vm.todosCultivos, original?.id)
     val cambiaReglasConVentas = original != null && original.ventas > 0 && reglas != null && reglas != original.reglas
     val listo = nombre.isNotBlank() && errorNombre == null && reglas != null
@@ -449,6 +451,9 @@ fun PantallaCultivo(vm: VentaViewModel) {
                 Text("Precio · marque una o varias", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Casilla("Por kilo", kilo) { kilo = it }
                 Casilla("Por quintal (46 kg)", quintal) { quintal = it }
+                Text("Ingreso · escoja uno", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Desplegable(CatalogoReglas.del(GrupoRegla.INGRESO), CatalogoReglas.porClave(ingreso.clave), "Ingreso",
+                    texto = Regla::nombre, ayuda = Regla::ayuda) { r -> ingreso = RedondeoIngreso.entries.first { it.clave == r.clave } }
                 if (reglas == null) Text("Marque al menos una forma de precio.", color = AzulOscuro, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 if (reglas != null) {
                     Surface(color = Blanco, shape = RoundedCornerShape(12.dp)) {

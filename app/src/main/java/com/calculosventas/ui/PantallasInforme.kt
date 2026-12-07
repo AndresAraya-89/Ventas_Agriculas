@@ -68,11 +68,30 @@ fun PantallaInforme(vm: VentaViewModel) {
             Tarjeta(color = Azul) {
                 Text(if (calculada) "Ingreso" else "Ingreso (sin recalcular)", color = Blanco, fontSize = 14.sp)
                 Text(Formato.colones(r.ingreso), color = Blanco, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                if (venta.alMillar) {
+                    Text("Total ${Formato.colones(r.total)} · bajado al millar", color = Blanco, fontSize = 14.sp)
+                }
             }
             if (calculada) BotonSecundario("Ver justificación del cálculo", onClick = { vm.ir(Pantalla.JUSTIFICACION) })
             Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
                 Column {
-                    val filas = buildList {
+                    val q = venta.porQuintalExcel
+                    val filas = if (q != null) buildList {
+                        // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
+                        add("ID venta" to venta.id.toString())
+                        add("Tipo" to venta.categoria)
+                        add("Kilos brutos" to Formato.decimal(q.kilosBrutos))
+                        add("Quintales brutos" to Formato.decimal(q.quintalesBrutos))
+                        add("Castigo por quintal" to "${Formato.decimal(q.castigoPorQuintal)} kg")
+                        add("Kilos castigados" to Formato.decimal(q.kilosCastigados))
+                        add("Kilos netos" to Formato.decimal(q.kilosNetos))
+                        add("Quintales netos" to Formato.decimal(q.quintalesNetos))
+                        if (venta.porQuintal) add("Precio por quintal" to Formato.colones(venta.precioQuintal!!))
+                        else add("Precio por kilo" to Formato.colones(r.precioPorKilo))
+                        add("Total" to Formato.colones(r.total))
+                        add("Ingreso" to Formato.colones(r.ingreso))
+                        add("Fecha" to venta.fecha.format(FECHA))
+                    } else buildList {
                         add("ID venta" to venta.id.toString())
                         add("Categoría" to venta.categoria)
                         if (venta.porQuintal) add("Precio por quintal (46 kg)" to Formato.colones(venta.precioQuintal!!))
@@ -90,8 +109,10 @@ fun PantallaInforme(vm: VentaViewModel) {
                                 add("Kilos descontados" to Formato.decimal(r.kilosDescontados))
                             }
                             TipoCastigo.NO_APLICA -> add("Castigo" to "No aplica")
+                            TipoCastigo.KILOS_QUINTAL -> {}
                         }
                         add("Kilos totales" to Formato.decimal(r.kilosTotales))
+                        if (venta.alMillar) add("Total" to Formato.colones(r.total))
                         add("Ingreso" to Formato.colones(r.ingreso))
                         add("Fecha" to venta.fecha.format(FECHA))
                     }
@@ -114,7 +135,8 @@ fun PantallaInforme(vm: VentaViewModel) {
                 )
             }
             TextButton(onClick = { vm.ir(Pantalla.RESUMEN) }) {
-                Text(if (venta.tipoCastigo == TipoCastigo.ACORDADO) "Cambiar precio o castigo" else "Cambiar precio", color = Azul)
+                val castigoEnCalcular = venta.tipoCastigo == TipoCastigo.ACORDADO || venta.tipoCastigo == TipoCastigo.KILOS_QUINTAL
+                Text(if (castigoEnCalcular) "Cambiar precio o castigo" else "Cambiar precio", color = Azul)
             }
             TextButton(onClick = { corregir = true }) { Text("Cambiar cultivo o categoría", color = Azul) }
         }
@@ -179,7 +201,8 @@ fun PantallaHistorial(vm: VentaViewModel) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("Venta #${v.id} · ${v.cultivo} · ${v.categoria}", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            Text("${v.fecha.format(FECHA)} · ${v.bultos.size} ${v.tipoBulto.plural}", fontSize = 13.sp, color = TintaSuave)
+                            Text("${v.fecha.format(FECHA)} · ${v.bultos.size} ${if (v.bultos.size == 1) v.tipoBulto.singular else v.tipoBulto.plural}",
+                                fontSize = 13.sp, color = TintaSuave)
                             Text(
                                 if (g.calculada) Formato.colones(v.resultado.ingreso) else "En curso (sin calcular)",
                                 fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (g.calculada) Azul else TintaSuave,

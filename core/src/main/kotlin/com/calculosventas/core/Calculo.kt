@@ -66,11 +66,43 @@ data class ResultadoVenta(
     /** kilosNetos × % castigo: los kilos que se rebajan. */
     val kilosDescontados: BigDecimal,
     val kilosTotales: BigDecimal,
+    /** Monto exacto: kilos totales × precio por kilo (o quintales netos × precio del quintal). */
+    val total: BigDecimal,
+    /** Lo que se cobra: el total después de la regla de ingreso (exacto o bajado al millar). */
     val ingreso: BigDecimal,
 )
 
+/**
+ * Venta con castigo en kilos por quintal, con los nombres de la hoja Ingresos del Excel del tiquisque (RP-07).
+ * En [ResultadoVenta] van en las columnas genéricas: kilosNetos = brutos, kilosDescontados = castigados,
+ * kilosTotales = netos y porcentajeCastigo = castigo por quintal × 100 ÷ 46.
+ */
+data class VentaPorQuintal(
+    val kilosBrutos: BigDecimal,
+    val quintalesBrutos: BigDecimal,
+    val castigoPorQuintal: BigDecimal,
+    val kilosCastigados: BigDecimal,
+    val kilosNetos: BigDecimal,
+    val quintalesNetos: BigDecimal,
+) {
+    companion object {
+        /** Toma los valores de un resultado (en vivo o guardado) y el castigo por quintal de la venta. */
+        fun de(r: ResultadoVenta, castigoPorQuintal: BigDecimal) = VentaPorQuintal(
+            kilosBrutos = r.kilosNetos,
+            quintalesBrutos = r.kilosNetos.divide(KILOS_POR_QUINTAL, MC),
+            castigoPorQuintal = castigoPorQuintal,
+            kilosCastigados = r.kilosDescontados,
+            kilosNetos = r.kilosTotales,
+            quintalesNetos = r.kilosTotales.divide(KILOS_POR_QUINTAL, MC),
+        )
+    }
+}
+
 object CalculoVenta {
-    fun calcular(precioPorKilo: BigDecimal, bultos: List<Bulto>, muestras: List<Muestra>): ResultadoVenta {
+    fun calcular(
+        precioPorKilo: BigDecimal, bultos: List<Bulto>, muestras: List<Muestra>,
+        ingreso: RedondeoIngreso = RedondeoIngreso.EXACTO,
+    ): ResultadoVenta {
         require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
 
         val netosSacos = bultos.sumOf { it.redondeo }
@@ -84,30 +116,66 @@ object CalculoVenta {
         val porcentaje = if (kilosMuestra.signum() == 0) BigDecimal.ZERO
         else kilosCastigados.multiply(CIEN).divide(kilosMuestra, MC)
 
-        return armar(precioPorKilo, kilosNetos, pesoReal, kilosMuestra, kilosCastigados, porcentaje)
+        return armar(precioPorKilo, kilosNetos, pesoReal, kilosMuestra, kilosCastigados, porcentaje, ingreso)
     }
 
     /**
      * Cálculo con un % de castigo ya conocido (tiquisque: acordado con el comprador;
      * ayote: 0 %). No hay muestras: los kilos netos son solo los bultos redondeados.
      */
-    fun calcularConPorcentaje(precioPorKilo: BigDecimal, bultos: List<Bulto>, porcentaje: BigDecimal): ResultadoVenta {
+    fun calcularConPorcentaje(
+        precioPorKilo: BigDecimal, bultos: List<Bulto>, porcentaje: BigDecimal,
+        ingreso: RedondeoIngreso = RedondeoIngreso.EXACTO,
+    ): ResultadoVenta {
         require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
         require(porcentaje.signum() >= 0 && porcentaje <= CIEN) { "El castigo debe estar entre 0 y 100 %" }
         val kilosNetos = bultos.sumOf { it.redondeo }
         val pesoReal = bultos.sumOf { it.pesoReal }
-        return armar(precioPorKilo, kilosNetos, pesoReal, BigDecimal.ZERO, BigDecimal.ZERO, porcentaje)
+        return armar(precioPorKilo, kilosNetos, pesoReal, BigDecimal.ZERO, BigDecimal.ZERO, porcentaje, ingreso)
+    }
+
+    /**
+     * Castigo en kilos por quintal, igual que la hoja Ingresos del Excel del tiquisque (RN-20):
+     * quintales brutos = brutos ÷ 46; castigados = quintales brutos × castigo; netos = brutos − castigados;
+     * total = netos ÷ 46 × precio del quintal (o netos × precio por kilo si [precioQuintal] es null).
+     */
+    fun calcularPorQuintal(
+        precioPorKilo: BigDecimal, bultos: List<Bulto>, castigoPorQuintal: BigDecimal,
+        precioQuintal: BigDecimal? = null, ingreso: RedondeoIngreso = RedondeoIngreso.EXACTO,
+    ): ResultadoVenta {
+        require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
+        require(esCastigoQuintalValido(castigoPorQuintal)) { "El castigo debe ser menor que 46 kg por quintal" }
+        val brutos = bultos.sumOf { it.redondeo }
+        val castigados = brutos.divide(KILOS_POR_QUINTAL, MC).multiply(castigoPorQuintal, MC)
+        val netos = brutos - castigados
+        val total = if (precioQuintal != null) netos.divide(KILOS_POR_QUINTAL, MC).multiply(precioQuintal, MC)
+        else netos.multiply(precioPorKilo, MC)
+        val pesoReal = bultos.sumOf { it.pesoReal }
+        return ResultadoVenta(
+            precioPorKilo = precioPorKilo,
+            kilosNetos = brutos,
+            pesoReal = pesoReal,
+            diferenciaRedondeo = brutos - pesoReal,
+            kilosMuestra = BigDecimal.ZERO,
+            kilosCastigados = castigados,
+            porcentajeCastigo = castigoPorQuintal.multiply(CIEN).divide(KILOS_POR_QUINTAL, MC),
+            kilosDescontados = castigados,
+            kilosTotales = netos,
+            total = total,
+            ingreso = ingreso.aplicar(total),
+        )
     }
 
     private fun armar(
         precioPorKilo: BigDecimal, kilosNetos: BigDecimal, pesoReal: BigDecimal,
         kilosMuestra: BigDecimal, kilosCastigados: BigDecimal, porcentaje: BigDecimal,
+        redondeoIngreso: RedondeoIngreso,
     ): ResultadoVenta {
         // Excel: G = C - C * F%
         val descontados = kilosNetos.multiply(porcentaje).divide(CIEN, MC)
         val kilosTotales = kilosNetos - descontados
         // Excel: H = G * B
-        val ingreso = kilosTotales.multiply(precioPorKilo, MC)
+        val total = kilosTotales.multiply(precioPorKilo, MC)
         return ResultadoVenta(
             precioPorKilo = precioPorKilo,
             kilosNetos = kilosNetos,
@@ -118,7 +186,8 @@ object CalculoVenta {
             porcentajeCastigo = porcentaje,
             kilosDescontados = descontados,
             kilosTotales = kilosTotales,
-            ingreso = ingreso,
+            total = total,
+            ingreso = redondeoIngreso.aplicar(total),
         )
     }
 }

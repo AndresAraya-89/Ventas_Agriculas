@@ -11,33 +11,39 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Reglas por cultivo administrables (ERS 1.4, RF-42 y RF-48, RN-14 y RN-17). */
+/** Reglas por cultivo administrables (ERS 1.5, RF-42 y RF-48, RN-14 y RN-17). */
 class ReglasVentaTest {
-    @Test fun catalogoFijoDeSieteReglas() {
-        assertEquals(7, CatalogoReglas.TODAS.size)
+    @Test fun catalogoFijoDeDiezReglas() {
+        assertEquals(10, CatalogoReglas.TODAS.size)
+        assertEquals((1..10).toList(), CatalogoReglas.TODAS.map { it.id })
         assertEquals(listOf("saco", "caja"), CatalogoReglas.del(GrupoRegla.BULTO).map { it.clave })
-        assertEquals(listOf("muestras", "acordado", "no_aplica"), CatalogoReglas.del(GrupoRegla.CASTIGO).map { it.clave })
+        assertEquals(listOf("muestras", "acordado", "no_aplica", "kilos_quintal"), CatalogoReglas.del(GrupoRegla.CASTIGO).map { it.clave })
         assertEquals(listOf("kilo", "quintal"), CatalogoReglas.del(GrupoRegla.PRECIO).map { it.clave })
+        assertEquals(listOf("exacto", "millar"), CatalogoReglas.del(GrupoRegla.INGRESO).map { it.clave })
     }
 
     @Test fun deClavesYVuelta() {
-        val t = ReglasVenta.deClaves(listOf("quintal", "saco", "kilo", "acordado"))
+        val t = ReglasVenta.deClaves(listOf("quintal", "millar", "saco", "kilo", "kilos_quintal"))
         assertEquals(ReglasVenta.INICIALES.getValue("Tiquisque"), t)
-        assertEquals(listOf("saco", "acordado", "kilo", "quintal"), t.claves)
+        assertEquals(listOf("saco", "kilos_quintal", "kilo", "quintal", "millar"), t.claves)
+        assertEquals(listOf("saco", "muestras", "kilo", "exacto"), ReglasVenta.INICIALES.getValue("Ñame").claves)
     }
 
     @Test fun unaReglaPorGrupoExclusivo() {
-        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "caja", "muestras", "kilo")) }
-        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras", "acordado", "kilo")) }
-        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("muestras", "kilo")) }
-        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras")) } // sin precio
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "caja", "muestras", "kilo", "exacto")) }
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras", "acordado", "kilo", "exacto")) }
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("muestras", "kilo", "exacto")) }
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras", "exacto")) } // sin precio
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras", "kilo")) } // sin ingreso
+        assertFailsWith<IllegalArgumentException> { ReglasVenta.deClaves(listOf("saco", "muestras", "kilo", "exacto", "millar")) }
     }
 
     @Test fun resumenYPasos() {
         val ini = ReglasVenta.INICIALES
         assertEquals("Sacos · castigo por muestras", ini.getValue("Ñame").resumen)
         assertEquals("Cajas · sin castigo", ini.getValue("Ayote").resumen)
-        assertEquals("Sacos · % acordado · quintal", ini.getValue("Tiquisque").resumen)
+        assertEquals("Sacos · kilos por quintal · quintal · al millar", ini.getValue("Tiquisque").resumen)
+        assertEquals("Sacos · % acordado · quintal", SACOS_ACORDADO.resumen)
         assertEquals(listOf("Cajas", "Castigo", "Calcular"), ini.getValue("Camote").pasos)
         assertEquals(listOf("Sacos", "Calcular"), ini.getValue("Tiquisque").pasos)
         val soloQuintal = ReglasVenta(TipoBulto.SACO, TipoCastigo.NO_APLICA, setOf(UnidadPrecio.QUINTAL))

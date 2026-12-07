@@ -3,9 +3,9 @@ package com.calculosventas.data
 /**
  * Esquema de la base de datos local ventas.db.
  *
- * Versión 4 = modelo relacional normalizado de la ERS 1.4 (Apéndice C):
- * cultivos, reglas, reglas_cultivos, ventas, reglas_venta, castigos_acordados, bultos, muestras,
- * resultados_venta, seguridad y la vista v_bultos.
+ * Versión 5 = modelo relacional normalizado de la ERS 1.5 (Apéndice C):
+ * cultivos, reglas, reglas_cultivos, ventas, reglas_venta, castigos_acordados, castigos_quintal, bultos,
+ * muestras, resultados_venta, seguridad y la vista v_bultos.
  * Los números se guardan como TEXT para conservar el valor exacto (BigDecimal).
  *
  * Las migraciones reconstruyen tablas (crear nueva, copiar, borrar vieja, renombrar), por eso se
@@ -15,9 +15,9 @@ package com.calculosventas.data
  * Las sentencias están separadas en listas para poder probar la migración fuera de Android.
  */
 object Esquema {
-    const val VERSION = 4
+    const val VERSION = 5
 
-    // ---------- Catálogo de cultivos y reglas (ERS 1.4) ----------
+    // ---------- Catálogo de cultivos y reglas (ERS 1.5) ----------
 
     private fun tablaCultivos(nombre: String) = """
 CREATE TABLE $nombre (
@@ -28,17 +28,21 @@ CREATE TABLE $nombre (
     activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
 )"""
 
-    private const val TABLA_REGLAS = """
-CREATE TABLE reglas (
+    private fun tablaReglas(nombre: String, grupos: String) = """
+CREATE TABLE $nombre (
     id INTEGER PRIMARY KEY,
-    grupo TEXT NOT NULL CHECK (grupo IN ('bulto', 'castigo', 'precio')),
+    grupo TEXT NOT NULL CHECK (grupo IN ($grupos)),
     clave TEXT NOT NULL UNIQUE,
     nombre TEXT NOT NULL,
     UNIQUE (id, grupo)
 )"""
 
-    /** Catálogo fijo de 7 reglas (RN-17): la clave une cada regla con su cálculo en el módulo core. */
-    private const val SEMBRAR_REGLAS = """
+    private val TABLA_REGLAS = tablaReglas("reglas", "'bulto', 'castigo', 'precio', 'ingreso'")
+    /** Tabla reglas de la versión 4 (sin el grupo ingreso), para migrar desde la versión 3. */
+    private val TABLA_REGLAS_V4 = tablaReglas("reglas", "'bulto', 'castigo', 'precio'")
+
+    /** Catálogo fijo de 7 reglas de la versión 4 (RN-17): la clave une cada regla con su cálculo en el módulo core. */
+    private const val SEMBRAR_REGLAS_V4 = """
 INSERT INTO reglas (id, grupo, clave, nombre) VALUES
     (1, 'bulto', 'saco', 'Saco'),
     (2, 'bulto', 'caja', 'Caja'),
@@ -47,6 +51,13 @@ INSERT INTO reglas (id, grupo, clave, nombre) VALUES
     (5, 'castigo', 'no_aplica', 'Sin castigo'),
     (6, 'precio', 'kilo', 'Precio por kilo'),
     (7, 'precio', 'quintal', 'Precio por quintal (46 kg)')"""
+
+    /** Reglas que agrega la versión 5 (ERS 1.5): castigo por quintal y el grupo ingreso. */
+    private const val SEMBRAR_REGLAS_V5 = """
+INSERT INTO reglas (id, grupo, clave, nombre) VALUES
+    (8, 'castigo', 'kilos_quintal', 'Castigo en kilos por quintal'),
+    (9, 'ingreso', 'exacto', 'Ingreso exacto'),
+    (10, 'ingreso', 'millar', 'Ingreso bajado al millar')"""
 
     /** Tabla puente con el grupo repetido: la llave compuesta impide que no coincida con el catálogo. */
     private fun tablaReglasDe(nombre: String, columna: String, padre: String) = """
@@ -58,11 +69,14 @@ CREATE TABLE $nombre (
     FOREIGN KEY (regla_id, grupo) REFERENCES reglas(id, grupo)
 )"""
 
-    /** Una sola regla de bulto y una de castigo por cultivo y por venta (RN-14). */
-    private val INDICES_REGLAS = listOf(
-        "CREATE UNIQUE INDEX ux_reglas_cultivos_grupo ON reglas_cultivos(cultivo_id, grupo) WHERE grupo IN ('bulto', 'castigo')",
-        "CREATE UNIQUE INDEX ux_reglas_venta_grupo ON reglas_venta(venta_id, grupo) WHERE grupo IN ('bulto', 'castigo')",
+    private fun indicesReglas(grupos: String) = listOf(
+        "CREATE UNIQUE INDEX ux_reglas_cultivos_grupo ON reglas_cultivos(cultivo_id, grupo) WHERE grupo IN ($grupos)",
+        "CREATE UNIQUE INDEX ux_reglas_venta_grupo ON reglas_venta(venta_id, grupo) WHERE grupo IN ($grupos)",
     )
+
+    /** Una sola regla de bulto, una de castigo y una de ingreso por cultivo y por venta (RN-14). */
+    private val INDICES_REGLAS = indicesReglas("'bulto', 'castigo', 'ingreso'")
+    private val INDICES_REGLAS_V4 = indicesReglas("'bulto', 'castigo'")
 
     private const val TABLA_SEGURIDAD = """
 CREATE TABLE seguridad (
@@ -76,15 +90,19 @@ CREATE TABLE seguridad (
     bloqueado_hasta TEXT
 )"""
 
+    private const val DESC_TIQUISQUE_V4 = "Se entrega en sacos. El comprador da el precio del quintal (46 kg) y un % de castigo."
+    private const val DESC_TIQUISQUE =
+        "Se entrega en sacos. El comprador da el precio del quintal (46 kg) y castiga unos kilos por cada quintal; el ingreso se baja al millar."
+
     /** Descripción y foto de los cuatro cultivos iniciales (las fotos vienen incluidas en la app). */
-    private val DATOS_INICIALES = listOf(
-        Triple("Tiquisque", "Se entrega en sacos. El comprador da el precio del quintal (46 kg) y un % de castigo.", "recurso:cultivo_tiquisque"),
+    private fun datosIniciales(descTiquisque: String) = listOf(
+        Triple("Tiquisque", descTiquisque, "recurso:cultivo_tiquisque"),
         Triple("Ayote", "Se entrega en cajas y se selecciona a mano al pesarlo, por eso no lleva castigo.", "recurso:cultivo_ayote"),
         Triple("Camote", "Se entrega en cajas. El comprador castiga por muestras, igual que el ñame.", "recurso:cultivo_camote"),
         Triple("Ñame", "Se entrega en sacos. El comprador revisa muestras y castiga según lo que encuentra.", "recurso:cultivo_name"),
     )
 
-    private val COMPLETAR_INICIALES = DATOS_INICIALES.map { (nombre, desc, foto) ->
+    private fun completarIniciales(descTiquisque: String) = datosIniciales(descTiquisque).map { (nombre, desc, foto) ->
         "UPDATE cultivos SET descripcion = COALESCE(descripcion, '$desc'), foto = COALESCE(foto, '$foto') WHERE nombre = '$nombre'"
     }
 
@@ -99,6 +117,13 @@ CREATE TABLE $nombre (
     unidad_precio TEXT NOT NULL DEFAULT 'kilo' CHECK (unidad_precio IN ('kilo', 'quintal')),
     precio TEXT NOT NULL DEFAULT '0',
     calculada INTEGER NOT NULL DEFAULT 0 CHECK (calculada IN (0, 1))
+)"""
+
+    /** Castigo «Kilos por quintal»: 0 o más y menos de 46 kg por quintal (RN-20). */
+    private const val TABLA_CASTIGOS_QUINTAL = """
+CREATE TABLE castigos_quintal (
+    venta_id INTEGER PRIMARY KEY REFERENCES ventas(id) ON DELETE CASCADE,
+    kilos_por_quintal TEXT NOT NULL CHECK (CAST(kilos_por_quintal AS REAL) >= 0 AND CAST(kilos_por_quintal AS REAL) < 46)
 )"""
 
     private fun tablaCastigos(nombre: String) = """
@@ -125,14 +150,15 @@ CREATE TABLE $nombre (
         CHECK (CAST(kilos_castigados AS REAL) >= 0 AND CAST(kilos_castigados AS REAL) <= CAST(peso_real AS REAL))
 )"""
 
-    private fun tablaResultados(nombre: String) = """
+    /** Registro histórico (RF-40). [conTotal] = versión 5: total exacto e ingreso según la regla de ingreso. */
+    private fun tablaResultados(nombre: String, conTotal: Boolean = false) = """
 CREATE TABLE $nombre (
     venta_id INTEGER PRIMARY KEY REFERENCES ventas(id) ON DELETE CASCADE,
     precio_kilo TEXT NOT NULL,
     kilos_netos TEXT NOT NULL,
     porcentaje_castigo TEXT NOT NULL,
     kilos_descontados TEXT NOT NULL,
-    kilos_totales TEXT NOT NULL,
+    kilos_totales TEXT NOT NULL,${if (conTotal) "\n    total TEXT NOT NULL," else ""}
     ingreso TEXT NOT NULL,
     fecha_calculo TEXT NOT NULL
 )"""
@@ -152,23 +178,24 @@ FROM bultos""",
     /** Instalación nueva: los cuatro cultivos iniciales con sus reglas (ERS, sección 2.1.1). */
     val CREAR: List<String> = listOf(
         tablaCultivos("cultivos"),
-        TABLA_REGLAS, SEMBRAR_REGLAS,
+        TABLA_REGLAS, SEMBRAR_REGLAS_V4, SEMBRAR_REGLAS_V5,
         "INSERT INTO cultivos (id, nombre) VALUES (1, 'Tiquisque'), (2, 'Ayote'), (3, 'Camote'), (4, 'Ñame')",
         tablaReglasDe("reglas_cultivos", "cultivo_id", "cultivos"),
         """
 INSERT INTO reglas_cultivos (cultivo_id, regla_id, grupo) VALUES
-    (1, 1, 'bulto'), (1, 4, 'castigo'), (1, 6, 'precio'), (1, 7, 'precio'),
-    (2, 2, 'bulto'), (2, 5, 'castigo'), (2, 6, 'precio'),
-    (3, 2, 'bulto'), (3, 3, 'castigo'), (3, 6, 'precio'),
-    (4, 1, 'bulto'), (4, 3, 'castigo'), (4, 6, 'precio')""",
+    (1, 1, 'bulto'), (1, 8, 'castigo'), (1, 6, 'precio'), (1, 7, 'precio'), (1, 10, 'ingreso'),
+    (2, 2, 'bulto'), (2, 5, 'castigo'), (2, 6, 'precio'), (2, 9, 'ingreso'),
+    (3, 2, 'bulto'), (3, 3, 'castigo'), (3, 6, 'precio'), (3, 9, 'ingreso'),
+    (4, 1, 'bulto'), (4, 3, 'castigo'), (4, 6, 'precio'), (4, 9, 'ingreso')""",
         tablaVentas("ventas"),
         tablaReglasDe("reglas_venta", "venta_id", "ventas"),
         tablaCastigos("castigos_acordados"),
+        TABLA_CASTIGOS_QUINTAL,
         TABLA_BULTOS,
         tablaMuestras("muestras"),
-        tablaResultados("resultados_venta"),
+        tablaResultados("resultados_venta", conTotal = true),
         TABLA_SEGURIDAD,
-    ) + COMPLETAR_INICIALES + INDICES_REGLAS + INDICES_Y_VISTA
+    ) + completarIniciales(DESC_TIQUISQUE) + INDICES_REGLAS + INDICES_Y_VISTA
 
     /** Versión 1 → 2: tiquisque por quintal, castigo acordado y categoría. */
     val MIGRAR_V1_A_V2 = listOf(
@@ -231,7 +258,7 @@ WHERE v.castigo_acordado IS NOT NULL AND c.tipo_castigo = 'acordado'""",
      * recibe la copia de las reglas de su cultivo y se agrega la tabla seguridad (PIN). Ningún monto cambia.
      */
     val MIGRAR_V3_A_V4: List<String> = listOf(
-        TABLA_REGLAS, SEMBRAR_REGLAS,
+        TABLA_REGLAS_V4, SEMBRAR_REGLAS_V4,
         tablaReglasDe("reglas_cultivos", "cultivo_id", "cultivos"),
         """
 INSERT INTO reglas_cultivos (cultivo_id, regla_id, grupo)
@@ -251,5 +278,41 @@ SELECT v.id, rc.regla_id, rc.grupo FROM ventas v JOIN reglas_cultivos rc ON rc.c
         "DROP TABLE cultivos",
         "ALTER TABLE cultivos_v4 RENAME TO cultivos",
         TABLA_SEGURIDAD,
-    ) + COMPLETAR_INICIALES + INDICES_REGLAS
+    ) + completarIniciales(DESC_TIQUISQUE_V4) + INDICES_REGLAS_V4
+
+    /**
+     * Versión 4 → 5 (ERS 1.5, RF-57): castigo en kilos por quintal y regla de ingreso.
+     * Todos los cultivos y ventas reciben «Ingreso exacto», así ningún monto guardado cambia. Si el
+     * Tiquisque conserva el «% acordado» de la configuración inicial, pasa a kilos por quintal e ingreso
+     * bajado al millar; sus ventas anteriores conservan su copia de reglas (RN-15).
+     */
+    val MIGRAR_V4_A_V5: List<String> = listOf(
+        // El CHECK del grupo no se puede cambiar con ALTER: se reconstruye la tabla reglas.
+        tablaReglas("reglas_v5", "'bulto', 'castigo', 'precio', 'ingreso'"),
+        "INSERT INTO reglas_v5 (id, grupo, clave, nombre) SELECT id, grupo, clave, nombre FROM reglas",
+        "DROP TABLE reglas",
+        "ALTER TABLE reglas_v5 RENAME TO reglas",
+        SEMBRAR_REGLAS_V5,
+        "DROP INDEX ux_reglas_cultivos_grupo",
+        "DROP INDEX ux_reglas_venta_grupo",
+    ) + INDICES_REGLAS + listOf(
+        TABLA_CASTIGOS_QUINTAL,
+        "ALTER TABLE resultados_venta ADD COLUMN total TEXT NOT NULL DEFAULT '0'",
+        "UPDATE resultados_venta SET total = ingreso",
+        "INSERT INTO reglas_cultivos (cultivo_id, regla_id, grupo) SELECT id, 9, 'ingreso' FROM cultivos",
+        "INSERT INTO reglas_venta (venta_id, regla_id, grupo) SELECT id, 9, 'ingreso' FROM ventas",
+        // Tiquisque con su configuración inicial de castigo (% acordado): pasa a kilos por quintal y al millar.
+        """
+UPDATE reglas_cultivos SET regla_id = 10
+WHERE grupo = 'ingreso' AND cultivo_id IN (
+    SELECT rc.cultivo_id FROM reglas_cultivos rc JOIN cultivos c ON c.id = rc.cultivo_id
+    WHERE c.nombre = 'Tiquisque' AND rc.regla_id = 4)""",
+        """
+UPDATE cultivos SET descripcion = '$DESC_TIQUISQUE'
+WHERE nombre = 'Tiquisque' AND descripcion = '$DESC_TIQUISQUE_V4'
+  AND id IN (SELECT cultivo_id FROM reglas_cultivos WHERE regla_id = 4)""",
+        """
+UPDATE reglas_cultivos SET regla_id = 8
+WHERE regla_id = 4 AND cultivo_id IN (SELECT id FROM cultivos WHERE nombre = 'Tiquisque')""",
+    )
 }

@@ -56,6 +56,7 @@ import com.calculosventas.VentaViewModel
 import com.calculosventas.core.CATEGORIAS
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.esPesoAlto
+import com.calculosventas.core.esCastigoQuintalValido
 import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.precioKiloDesdeQuintal
 import com.calculosventas.core.Formato
@@ -418,7 +419,15 @@ fun PantallaResumen(vm: VentaViewModel) {
     }
     var quintalTxt by remember { mutableStateOf(previo?.quintal ?: if (venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
     var precioTxt by remember { mutableStateOf(previo?.precio ?: if (!venta.porQuintal && hayPrecio) venta.precio.toPlainString() else "") }
-    var castigoTxt by remember { mutableStateOf(previo?.castigo ?: venta.castigoAcordado?.toPlainString() ?: "") }
+    // Castigo por quintal: si la venta aún no lo tiene, viene con el de la venta anterior del mismo cultivo (RF-53).
+    val castigoAnterior = remember {
+        if (tipo == TipoCastigo.KILOS_QUINTAL && venta.castigoQuintal == null) vm.castigoQuintalAnterior(venta.id) else null
+    }
+    var castigoTxt by remember {
+        mutableStateOf(
+            previo?.castigo ?: (venta.castigoAcordado ?: venta.castigoQuintal ?: castigoAnterior)?.toPlainString() ?: ""
+        )
+    }
     var avisoSinMuestras by remember { mutableStateOf(false) }
     SideEffect { vm.guardarBorrador(venta.id, BorradorPrecio(modoPrecio, quintalTxt, precioTxt, castigoTxt)) }
 
@@ -426,19 +435,31 @@ fun PantallaResumen(vm: VentaViewModel) {
     val quintal = if (porQuintal) Formato.leerPeso(quintalTxt) else null
     val precioKilo = if (!porQuintal) Formato.leerPeso(precioTxt) else null
     val castigoLeido = Formato.leerPesoOCero(castigoTxt)
-    val castigo = if (tipo == TipoCastigo.ACORDADO) castigoLeido?.takeIf { it <= BigDecimal(100) } else null
+    val castigo = when (tipo) {
+        TipoCastigo.ACORDADO -> castigoLeido?.takeIf { it <= BigDecimal(100) }
+        TipoCastigo.KILOS_QUINTAL -> castigoLeido?.takeIf { esCastigoQuintalValido(it) }
+        else -> null
+    }
+    val pideCastigo = tipo == TipoCastigo.ACORDADO || tipo == TipoCastigo.KILOS_QUINTAL
 
     val precioOk = if (porQuintal) quintal != null else precioKilo != null
-    val castigoOk = tipo != TipoCastigo.ACORDADO || castigo != null
+    val castigoOk = !pideCastigo || castigo != null
     val listo = precioOk && castigoOk && venta.bultos.isNotEmpty()
 
     val unidad = if (porQuintal) UnidadPrecio.QUINTAL else UnidadPrecio.KILO
     val precio = (if (porQuintal) quintal else precioKilo) ?: BigDecimal.ZERO
     // Vista previa con lo que se está digitando (sin el registro guardado).
-    val vista = venta.copy(precio = precio, unidadPrecio = unidad, castigoAcordado = castigo ?: BigDecimal.ZERO, registro = null)
+    val vista = venta.copy(
+        precio = precio, unidadPrecio = unidad, registro = null,
+        castigoAcordado = if (tipo == TipoCastigo.ACORDADO) castigo ?: BigDecimal.ZERO else null,
+        castigoQuintal = if (tipo == TipoCastigo.KILOS_QUINTAL) castigo ?: BigDecimal.ZERO else null,
+    )
     val r = vista.calculoActual
+    val q = vista.porQuintalExcel
     val pasos = pasosDe(venta)
-    val calcular = { vm.calcular(precio, unidad, if (tipo == TipoCastigo.ACORDADO) castigo else null) }
+    val calcular = {
+        vm.calcular(precio, unidad, castigo.takeIf { tipo == TipoCastigo.ACORDADO }, castigo.takeIf { tipo == TipoCastigo.KILOS_QUINTAL })
+    }
 
     PantallaBase(
         titulo = "Resumen de la venta", onAtras = { vm.atras() }, paso = pasos.size, pasos = pasos, onPaso = vm::irAPaso,
@@ -477,6 +498,25 @@ fun PantallaResumen(vm: VentaViewModel) {
                     }
                     Text("El % que indica el comprador (ej. 5). Si no castiga, ponga 0.", fontSize = 13.sp, color = TintaSuave)
                 }
+                TipoCastigo.KILOS_QUINTAL -> Tarjeta {
+                    Text("Castigo por quintal", fontWeight = FontWeight.SemiBold)
+                    CampoPeso(castigoTxt, { castigoTxt = it }, "Castigo por quintal (kg)", permitirCero = true,
+                        mensajeError = "Número de 0 a menos de 46, máximo 2 decimales")
+                    if (castigoLeido != null && !esCastigoQuintalValido(castigoLeido)) {
+                        Text("El castigo debe ser menor que 46 kg por quintal.", fontSize = 13.sp, color = AzulOscuro)
+                    }
+                    Text("Kilos que castiga el comprador por cada quintal (ej. 5). Si no castiga, ponga 0.", fontSize = 13.sp, color = TintaSuave)
+                    if (castigoAnterior != null && castigoTxt == castigoAnterior.toPlainString()) {
+                        Text("Viene con el castigo de la venta anterior; cámbielo si el comprador indica otro.", fontSize = 13.sp, color = TintaSuave)
+                    }
+                    if (castigo != null && q != null && venta.bultos.isNotEmpty()) {
+                        Text(
+                            "${Formato.entero(q.kilosBrutos)} kg ÷ 46 = ${Formato.decimal(q.quintalesBrutos)} qq × " +
+                                "${Formato.decimal(castigo)} kg = ${Formato.decimal(q.kilosCastigados)} kg castigados",
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AzulOscuro,
+                        )
+                    }
+                }
                 TipoCastigo.NO_APLICA -> Tarjeta {
                     Text("Sin castigo", fontWeight = FontWeight.SemiBold)
                     Text("Este cultivo se selecciona a mano al pesarlo, por eso se pagan todos los kilos.",
@@ -489,7 +529,15 @@ fun PantallaResumen(vm: VentaViewModel) {
                     val filas = buildList {
                         add("Cultivo" to "${venta.cultivo} · ${venta.categoria}")
                         add("Fecha (automática)" to venta.fecha.format(FECHA))
-                        if (tipo == TipoCastigo.MUESTRAS) {
+                        if (q != null) {
+                            // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
+                            add("Kilos brutos" to "${Formato.decimal(q.kilosBrutos)} kg")
+                            add("Quintales brutos" to "${Formato.decimal(q.quintalesBrutos)} qq")
+                            add("Castigo por quintal" to "${Formato.decimal(q.castigoPorQuintal)} kg")
+                            add("Kilos castigados" to "${Formato.decimal(q.kilosCastigados)} kg")
+                            add("Kilos netos" to "${Formato.decimal(q.kilosNetos)} kg")
+                            add("Quintales netos" to "${Formato.decimal(q.quintalesNetos)} qq")
+                        } else if (tipo == TipoCastigo.MUESTRAS) {
                             add("Kilos netos · ${venta.tipoBulto.plural} + muestras" to "${Formato.decimal(r.kilosNetos)} kg")
                             add("Kilos de muestra (real)" to "${Formato.decimal(r.kilosMuestra)} kg")
                             add("Kilos castigados en muestras" to "${Formato.decimal(r.kilosCastigados)} kg")
@@ -502,12 +550,13 @@ fun PantallaResumen(vm: VentaViewModel) {
                                 add("Kilos descontados" to "${Formato.decimal(r.kilosDescontados)} kg")
                             }
                         }
-                        add("Kilos totales" to "${Formato.decimal(r.kilosTotales)} kg")
+                        if (q == null) add("Kilos totales" to "${Formato.decimal(r.kilosTotales)} kg")
                         add("Redondeo (real ${Formato.decimal(r.pesoReal)})" to "${Formato.conSigno(r.diferenciaRedondeo)} kg")
-                        if (listo) add("Ingreso" to Formato.colones(r.ingreso))
+                        if (listo && (q != null || venta.alMillar)) add("Total" to Formato.colones(r.total))
+                        if (listo) add((if (venta.alMillar) "Ingreso (bajado al millar)" else "Ingreso") to Formato.colones(r.ingreso))
                     }
                     filas.forEachIndexed { i, (k, v) ->
-                        FilaDato(k, v, fuerte = k == "Ingreso")
+                        FilaDato(k, v, fuerte = k.startsWith("Ingreso"))
                         if (i < filas.lastIndex) HorizontalDivider(color = AzulBorde)
                     }
                 }
