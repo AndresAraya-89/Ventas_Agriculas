@@ -293,7 +293,13 @@ fun EditarPesoDialogo(
     onGuardar: (BigDecimal, BigDecimal?) -> Unit,
     onCancelar: () -> Unit,
 ) {
-    var peso by remember { mutableStateOf(textoDosDecimales(pesoInicial)) }
+    // Un bulto digitado con kilo entero se edita como entero («49»); lo demás, con 2 decimales.
+    var peso by remember {
+        mutableStateOf(
+            if (limpioInicial == null && pesoInicial.compareTo(com.calculosventas.core.redondearKilos(pesoInicial)) == 0) pesoInicial.toBigInteger().toString()
+            else textoDosDecimales(pesoInicial)
+        )
+    }
     var limpio by remember { mutableStateOf(limpioInicial?.let(::textoDosDecimales) ?: "") }
     val p = Formato.leerPeso(peso)
     val l = if (limpioInicial != null) Formato.leerPesoOCero(limpio) else null
@@ -305,7 +311,9 @@ fun EditarPesoDialogo(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampoPeso(peso, { peso = it }, "Peso real (kg)")
                 if (limpioInicial != null) CampoPeso(limpio, { limpio = it }, "Peso limpio (kg)", permitirCero = true)
-                if (p != null) Text("Redondeo: ${Formato.entero(com.calculosventas.core.redondearKilos(p))} kg", color = TintaSuave)
+                if (p != null && (limpioInicial != null || p.compareTo(com.calculosventas.core.redondearKilos(p)) != 0)) {
+                    Text("Se registra como ${Formato.entero(com.calculosventas.core.redondearKilos(p))} kg", color = TintaSuave)
+                }
                 if (p != null && l != null) {
                     if (l <= p) Text("Castigados: ${Formato.decimal(p)} − ${Formato.decimal(l)} = ${Formato.decimal(p - l)} kg", color = AzulOscuro)
                     else Text("El peso limpio no puede ser más que el peso real.", color = AzulOscuro)

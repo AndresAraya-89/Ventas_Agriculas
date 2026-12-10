@@ -109,7 +109,7 @@ class ReporteTest {
     @Test fun informeSimpleListaSacos() {
         val t = Reporte.informeSimple(venta)
         assertTrue(t.contains("VENTA #1 · ÑAME · PRIMERA · 28/11/2026"))
-        assertTrue(t.contains("Saco 1: 61.62 → 62 kg"))
+        assertTrue(t.contains("Saco 1: 62 kg (digitado 61.62)"))
         assertTrue(t.contains("Muestra 1: 23.34 → 23 kg · castigo 23.34 − 21.04 = 2.30 kg"))
     }
 
@@ -131,7 +131,7 @@ class ReporteTest {
         val ayote = venta.copy(cultivo = "Ayote", reglas = ini.getValue("Ayote"))
         val t = Reporte.informeSimple(ayote)
         assertTrue(t.contains("*Cajas (2)*"))
-        assertTrue(t.contains("Caja 1: 61.62 → 62 kg"))
+        assertTrue(t.contains("Caja 1: 62 kg (digitado 61.62)"))
         assertTrue(Reporte.json(ayote).contains(""""bulto": "caja""""))
         assertTrue(Reporte.justificacion(ayote).contains("Cada caja se redondea"))
     }
@@ -163,9 +163,11 @@ class CultivosTest {
         assertEquals("23.00", Formato.decimal(r.kilosDescontados))
         assertEquals("437.00", Formato.decimal(r.kilosTotales))
         assertEquals("₡950 000.00", Formato.colones(r.ingreso)) // 9.5 quintales × ₡100 000
+        // Con precio por quintal se justifica con los pasos del Excel del tiquisque (RF-59).
         val j = Reporte.justificacion(v)
-        assertTrue(j.contains("₡100 000.00 ÷ 46 = ₡2 173.91"))
-        assertTrue(j.contains("437.00 kg ÷ 46 = 9.50 quintales"))
+        assertTrue(j.contains("460.00 × 5.00 % = 23.00 kg"))
+        assertTrue(j.contains("437.00 ÷ 46 = 9.50 qq"))
+        assertTrue(j.contains("9.50 qq × ₡100 000.00 = ₡950 000.00"))
         assertTrue(Reporte.informeSimple(v).contains("Castigo acordado: 5.00 %"))
         assertTrue(Reporte.json(v).contains(""""precio_quintal": 100000"""))
         assertTrue(Reporte.json(v).contains(""""categoria": "Segunda""""))
@@ -216,14 +218,11 @@ class CultivosTest {
             listOf("Kilos netos: cajas", "Kilos totales a pagar", "Ingreso"),
             titulos(Venta(3, "Ayote", fecha, bd("125"), s, m)),
         )
-        assertEquals(
-            listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Precio por kilo", "Ingreso"),
-            titulos(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"), reglas = SACOS_ACORDADO)),
-        )
-        assertEquals(
-            listOf("Kilos netos: sacos", "Kilos que se descuentan", "Kilos totales a pagar", "Ingreso"),
-            titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO)),
-        )
+        val pasosExcel = listOf("Kilos brutos", "Quintales brutos", "Kilos castigados", "Kilos netos", "Quintales netos", "Ingreso")
+        assertEquals(pasosExcel,
+            titulos(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"), reglas = SACOS_ACORDADO)))
+        assertEquals(pasosExcel,
+            titulos(Venta(5, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO)))
         assertTrue(Reporte.justificacion(Venta(3, "Ayote", fecha, bd("125"), s, m)).contains("No aplica castigo"))
         assertTrue(Reporte.justificacion(Venta(4, "Tiquisque", fecha, bd("100000"), s, emptyList(), UnidadPrecio.QUINTAL, bd("5"), reglas = SACOS_ACORDADO))
             .contains("lo indicó el comprador"))
@@ -240,8 +239,9 @@ class RevisionV12Test {
         assertTrue(t.contains("Kilos castigados en muestras: 2.30"))
         assertTrue(t.contains("Kilos descontados: 14.39"))
         val q = Reporte.informeSimple(Venta(2, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO))
-        assertTrue(q.contains("Kilos descontados: 6.15")) // 123 × 5 %
-        assertTrue(!q.contains("Kilos castigados"))
+        // Con precio por quintal se usan los nombres del Excel del tiquisque (RP-07).
+        assertTrue(q.contains("Kilos castigados: 6.15")) // 123 × 5 %
+        assertTrue(!q.contains("Kilos descontados"))
     }
 
     @Test fun precioPorQuintalSoloEnTiquisque() {

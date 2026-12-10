@@ -78,10 +78,22 @@ data class Venta(
         )
     }
 
-    /** Con castigo por quintal: los datos con los nombres de la hoja de Excel del tiquisque (RP-07); si no, null. */
+    /**
+     * Venta de un cultivo con precio por quintal (en la configuración inicial, el tiquisque) o con castigo en
+     * kilos por quintal: los datos con los nombres de la hoja de Excel del tiquisque (RP-07), con cualquier
+     * forma de castigo (RF-59). Si no, null.
+     */
     val porQuintalExcel: VentaPorQuintal?
-        get() = if (tipoCastigo != TipoCastigo.KILOS_QUINTAL) null
-        else VentaPorQuintal.de(resultado, castigoQuintal ?: BigDecimal.ZERO)
+        get() = if (!reglas.permiteQuintal && tipoCastigo != TipoCastigo.KILOS_QUINTAL) null
+        else VentaPorQuintal.de(resultado, tipoCastigo, castigoQuintal ?: BigDecimal.ZERO)
+
+    /**
+     * La venta con otra forma de castigo (RF-58, RN-23): se borran los datos de castigo de la forma
+     * anterior (muestras, % acordado y kilos por quintal) y queda sin resultado guardado.
+     */
+    fun conCastigo(nuevo: TipoCastigo): Venta =
+        if (nuevo == tipoCastigo) this
+        else copy(reglas = reglas.conCastigo(nuevo), muestras = emptyList(), castigoAcordado = null, castigoQuintal = null, registro = null)
 
     /** Registro que se guarda al tocar «Calcular». */
     fun registrar(ahora: LocalDateTime): RegistroResultado = calculoActual.let {
@@ -119,6 +131,78 @@ object Reporte {
     private val fechaCorta = DateTimeFormatter.ofPattern("dd/MM/yyyy")
     private val f = Formato
 
+    /**
+     * Filas del castigo de una venta por quintal, con los nombres del Excel (RP-07): las usan las
+     * pantallas y el informe, así dicen lo mismo.
+     */
+    fun filasCastigoExcel(q: VentaPorQuintal): List<Pair<String, String>> = when (q.forma) {
+        TipoCastigo.KILOS_QUINTAL -> listOf("Castigo por quintal" to "${f.decimal(q.castigoPorQuintal)} kg")
+        TipoCastigo.ACORDADO -> listOf("Castigo acordado" to f.porcentaje(q.porcentajeCastigo))
+        TipoCastigo.MUESTRAS -> listOf(
+            "Kilos de muestra" to "${f.decimal(q.kilosMuestra)} kg",
+            "Kilos castigados en muestras" to "${f.decimal(q.kilosCastigadosMuestras)} kg",
+            "Porcentaje de castigo" to f.porcentaje(q.porcentajeCastigo),
+        )
+        TipoCastigo.NO_APLICA -> listOf("Castigo" to "No aplica")
+    }
+
+    /**
+     * Filas del informe de la venta, con los campos de la tabla del Excel que aplican a sus reglas (RF-22, RF-56):
+     * las usan la pantalla del informe y el informe en PDF, así dicen lo mismo. Valores sin unidades.
+     */
+    fun filasInforme(venta: Venta): List<Pair<String, String>> {
+        val r = venta.resultado
+        val q = venta.porQuintalExcel
+        return if (q != null) buildList {
+            // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
+            add("ID venta" to venta.id.toString())
+            add("Tipo" to venta.categoria)
+            add("Kilos brutos" to f.decimal(q.kilosBrutos))
+            add("Quintales brutos" to f.decimal(q.quintalesBrutos))
+            addAll(filasCastigoExcel(q))
+            add("Kilos castigados" to f.decimal(q.kilosCastigados))
+            add("Kilos netos" to f.decimal(q.kilosNetos))
+            add("Quintales netos" to f.decimal(q.quintalesNetos))
+            if (venta.porQuintal) add("Precio por quintal" to f.colones(venta.precioQuintal!!))
+            else add("Precio por kilo" to f.colones(r.precioPorKilo))
+            add("Total" to f.colones(r.total))
+            add("Ingreso" to f.colones(r.ingreso))
+            add("Fecha" to venta.fecha.format(fechaCorta))
+        } else buildList {
+            add("ID venta" to venta.id.toString())
+            add("Categoría" to venta.categoria)
+            if (venta.porQuintal) add("Precio por quintal (46 kg)" to f.colones(venta.precioQuintal!!))
+            add("Precio (por kilo)" to f.colones(r.precioPorKilo))
+            add("Kilos netos" to f.decimal(r.kilosNetos))
+            when (venta.tipoCastigo) {
+                TipoCastigo.MUESTRAS -> {
+                    add("Kilos de muestra" to f.decimal(r.kilosMuestra))
+                    add("Kilos castigados en muestras" to f.decimal(r.kilosCastigados))
+                    add("Porcentaje de castigo" to f.porcentaje(r.porcentajeCastigo))
+                    add("Kilos descontados" to f.decimal(r.kilosDescontados))
+                }
+                TipoCastigo.ACORDADO -> {
+                    add("Castigo acordado" to f.porcentaje(r.porcentajeCastigo))
+                    add("Kilos descontados" to f.decimal(r.kilosDescontados))
+                }
+                TipoCastigo.NO_APLICA -> add("Castigo" to "No aplica")
+                TipoCastigo.KILOS_QUINTAL -> {}
+            }
+            add("Kilos totales" to f.decimal(r.kilosTotales))
+            if (venta.alMillar) add("Total" to f.colones(r.total))
+            add("Ingreso" to f.colones(r.ingreso))
+            add("Fecha" to venta.fecha.format(fechaCorta))
+        }
+    }
+
+    /**
+     * Algún bulto o muestra de la venta se digitó con decimales. Si no, peso real y redondeado son iguales y no se
+     * muestra la diferencia de redondeo (RF-23, RN-25).
+     */
+    fun hayDecimales(venta: Venta): Boolean =
+        venta.bultos.any { it.conDecimales } ||
+            (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.any { it.pesoReal.compareTo(it.redondeo) != 0 })
+
     /** Informe simple para WhatsApp: datos de la tabla del Excel + lista de bultos. */
     fun informeSimple(venta: Venta): String {
         val r = venta.resultado
@@ -131,7 +215,7 @@ object Reporte {
                 appendLine("Tipo: ${venta.categoria}")
                 appendLine("Kilos brutos: ${f.decimal(q.kilosBrutos)}")
                 appendLine("Quintales brutos: ${f.decimal(q.quintalesBrutos)}")
-                appendLine("Castigo por quintal: ${f.decimal(q.castigoPorQuintal)} kg")
+                filasCastigoExcel(q).forEach { (k, v) -> appendLine("$k: $v") }
                 appendLine("Kilos castigados: ${f.decimal(q.kilosCastigados)}")
                 appendLine("Kilos netos: ${f.decimal(q.kilosNetos)}")
                 appendLine("Quintales netos: ${f.decimal(q.quintalesNetos)}")
@@ -144,7 +228,7 @@ object Reporte {
                 appendLine("Precio por kilo: ${f.colones(r.precioPorKilo)}")
             }
             if (q == null) appendLine("Kilos netos: ${f.decimal(r.kilosNetos)}")
-            when (venta.tipoCastigo) {
+            if (q == null) when (venta.tipoCastigo) {
                 TipoCastigo.MUESTRAS -> {
                     appendLine("Kilos de muestra: ${f.decimal(r.kilosMuestra)}")
                     appendLine("Kilos castigados en muestras: ${f.decimal(r.kilosCastigados)}")
@@ -161,11 +245,12 @@ object Reporte {
             if (q == null) appendLine("Kilos totales: ${f.decimal(r.kilosTotales)}")
             if (q != null || venta.alMillar) appendLine("Total: ${f.colones(r.total)}")
             appendLine("*INGRESO: ${f.colones(r.ingreso)}*" + if (venta.alMillar) " (bajado al millar)" else "")
-            appendLine("Redondeo: ${f.conSigno(r.diferenciaRedondeo)} kg (real ${f.decimal(r.pesoReal)})")
+            // El redondeo solo se informa si algo se digitó con decimales (RF-23, RN-25).
+            if (hayDecimales(venta)) appendLine("Redondeo: ${f.conSigno(r.diferenciaRedondeo)} kg (real ${f.decimal(r.pesoReal)})")
             appendLine()
-            appendLine("*${b.tituloPlural} (${venta.bultos.size})* peso real → redondeo")
+            appendLine("*${b.tituloPlural} (${venta.bultos.size})*")
             venta.bultos.forEach {
-                appendLine("${b.titulo} ${it.numero}: ${f.decimal(it.pesoReal)} → ${f.entero(it.redondeo)} kg")
+                appendLine("${b.titulo} ${it.numero}: ${f.entero(it.redondeo)} kg" + if (it.conDecimales) " (digitado ${f.decimal(it.pesoReal)})" else "")
             }
             if (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.isNotEmpty()) {
                 appendLine()
@@ -218,19 +303,7 @@ object Reporte {
         val restaCastigo = "${f.entero(r.kilosNetos)} − ${f.decimal(r.kilosDescontados)} = ${f.decimal(r.kilosTotales)} kg"
         when (venta.tipoCastigo) {
             TipoCastigo.MUESTRAS -> {
-                pasos += if (venta.muestras.isEmpty()) PasoJustificacion(
-                    "Porcentaje de castigo", "0.00 %", "No se tomaron muestras, por eso no hay castigo.",
-                ) else PasoJustificacion(
-                    "Porcentaje de castigo",
-                    "${f.decimal(r.kilosCastigados)} × 100 ÷ ${f.decimal(r.kilosMuestra)} = ${f.porcentaje(r.porcentajeCastigo)}",
-                    "Kilos castigados × 100 ÷ peso REAL de las muestras. Cada muestra se pesa, se apartan los castigados, " +
-                        "se limpia de tierra y se vuelve a pesar: lo castigado es la diferencia entre las dos pesadas. " +
-                        "La muestra representa el lote: lo castigado en ella se aplica en la misma proporción al total.",
-                    venta.muestras.map {
-                        "Muestra ${it.numero}: ${f.decimal(it.pesoReal)} − ${f.decimal(it.pesoLimpio)} = ${f.decimal(it.kilosCastigados)} kg castigados" +
-                            " → ${f.decimal(it.kilosCastigados)} × 100 ÷ ${f.decimal(it.pesoReal)} = ${f.porcentaje(it.porcentajeCastigo)}"
-                    },
-                )
+                pasos += pasoPorcentajeMuestras(venta, r)
                 pasos += PasoJustificacion(
                     "Kilos que se descuentan",
                     "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(r.kilosDescontados)} kg",
@@ -278,28 +351,75 @@ object Reporte {
         return pasos
     }
 
-    /** Castigo en kilos por quintal: los pasos de la hoja Ingresos del Excel del tiquisque (RN-20, RP-07). */
+    /** % de castigo de las muestras, con el detalle de cada una (dos pesadas, peso real). */
+    private fun pasoPorcentajeMuestras(venta: Venta, r: ResultadoVenta): PasoJustificacion =
+        if (venta.muestras.isEmpty()) PasoJustificacion(
+            "Porcentaje de castigo", "0.00 %", "No se tomaron muestras, por eso no hay castigo.",
+        ) else PasoJustificacion(
+            "Porcentaje de castigo",
+            "${f.decimal(r.kilosCastigados)} × 100 ÷ ${f.decimal(r.kilosMuestra)} = ${f.porcentaje(r.porcentajeCastigo)}",
+            "Kilos castigados × 100 ÷ peso REAL de las muestras. Cada muestra se pesa, se apartan los castigados, " +
+                "se limpia de tierra y se vuelve a pesar: lo castigado es la diferencia entre las dos pesadas. " +
+                "La muestra representa el lote: lo castigado en ella se aplica en la misma proporción al total.",
+            venta.muestras.map {
+                "Muestra ${it.numero}: ${f.decimal(it.pesoReal)} − ${f.decimal(it.pesoLimpio)} = ${f.decimal(it.kilosCastigados)} kg castigados" +
+                    " → ${f.decimal(it.kilosCastigados)} × 100 ÷ ${f.decimal(it.pesoReal)} = ${f.porcentaje(it.porcentajeCastigo)}"
+            },
+        )
+
+    /** Venta por quintal: los pasos de la hoja Ingresos del Excel del tiquisque con cualquier forma de castigo (RN-20, RP-07, RF-59). */
     private fun pasosPorQuintal(venta: Venta, q: VentaPorQuintal): List<PasoJustificacion> {
         val r = venta.resultado
         val b = venta.tipoBulto
         val categoria = venta.categoria.lowercase()
+        val sacos = venta.bultos.fold(BigDecimal.ZERO) { a, s -> a + s.redondeo }
+        val muestras = venta.muestras.fold(BigDecimal.ZERO) { a, m -> a + m.redondeo }
+        val redondeo = "Cada ${b.singular} se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja. " +
+            "Peso real ${f.decimal(r.pesoReal)} kg; redondeo ${f.conSigno(r.diferenciaRedondeo)} kg."
+        val conMuestras = q.forma == TipoCastigo.MUESTRAS
         val pasos = mutableListOf(
-            PasoJustificacion(
+            if (conMuestras) PasoJustificacion(
+                "Kilos brutos",
+                "${f.entero(sacos)} + ${f.entero(muestras)} = ${f.decimal(q.kilosBrutos)} kg",
+                "Suma de los ${b.plural} y de los ${b.plural} de muestra, que el comprador también se lleva y se pagan. $redondeo",
+                listOf(
+                    "${b.tituloPlural} (${venta.bultos.size}): ${f.entero(sacos)} kg",
+                    "Muestras (${venta.muestras.size}): ${f.entero(muestras)} kg (peso real ${f.decimal(q.kilosMuestra)})",
+                ),
+            ) else PasoJustificacion(
                 "Kilos brutos",
                 "${b.tituloPlural} (${venta.bultos.size}) = ${f.decimal(q.kilosBrutos)} kg",
-                "Suma de los ${b.plural}. Cada ${b.singular} se redondea: desde 0.50 kg sube al kilo siguiente; menos de 0.50 baja. " +
-                    "Peso real ${f.decimal(r.pesoReal)} kg; redondeo ${f.conSigno(r.diferenciaRedondeo)} kg.",
+                "Suma de los ${b.plural}. $redondeo",
             ),
             PasoJustificacion(
                 "Quintales brutos",
                 "${f.decimal(q.kilosBrutos)} ÷ 46 = ${f.decimal(q.quintalesBrutos)} qq",
                 "Un quintal (qq) son 46 kg.",
             ),
-            PasoJustificacion(
+        )
+        val porPorcentaje = "${f.decimal(q.kilosBrutos)} × ${f.porcentaje(q.porcentajeCastigo)} = ${f.decimal(q.kilosCastigados)} kg"
+        when (q.forma) {
+            TipoCastigo.KILOS_QUINTAL -> pasos += PasoJustificacion(
                 "Kilos castigados",
                 "${f.decimal(q.quintalesBrutos)} qq × ${f.decimal(q.castigoPorQuintal)} kg = ${f.decimal(q.kilosCastigados)} kg",
                 "El comprador castiga ${f.decimal(q.castigoPorQuintal)} kg por cada quintal; se acordó en la negociación y no se pesan muestras.",
-            ),
+            )
+            TipoCastigo.ACORDADO -> pasos += PasoJustificacion(
+                "Kilos castigados", porPorcentaje,
+                "El castigo de ${f.porcentaje(q.porcentajeCastigo)} lo indicó el comprador y se aceptó en la negociación; no se pesan muestras.",
+            )
+            TipoCastigo.MUESTRAS -> {
+                pasos += pasoPorcentajeMuestras(venta, r)
+                pasos += PasoJustificacion(
+                    "Kilos castigados", porPorcentaje,
+                    "El % de las muestras se aplica a los kilos brutos, que incluyen los ${b.plural} de muestra.",
+                )
+            }
+            TipoCastigo.NO_APLICA -> pasos += PasoJustificacion(
+                "Kilos castigados", "0.00 kg", "No aplica castigo: se pagan todos los kilos brutos.",
+            )
+        }
+        pasos += listOf(
             PasoJustificacion(
                 "Kilos netos",
                 "${f.decimal(q.kilosBrutos)} − ${f.decimal(q.kilosCastigados)} = ${f.decimal(q.kilosNetos)} kg",
@@ -378,7 +498,13 @@ object Reporte {
                 appendLine("""  "peso_real": ${n(r.pesoReal)},""")
                 appendLine("""  "diferencia_redondeo": ${n(r.diferenciaRedondeo)},""")
                 appendLine("""  "quintales_brutos": ${n(q.quintalesBrutos)},""")
+                // Con muestras o % acordado, el castigo por quintal equivalente (% × 46 ÷ 100) da en el Excel los mismos kilos castigados.
                 appendLine("""  "castigo_por_quintal": ${n(q.castigoPorQuintal)},""")
+                appendLine("""  "porcentaje_castigo": ${n(q.porcentajeCastigo)},""")
+                if (q.forma == TipoCastigo.MUESTRAS) {
+                    appendLine("""  "kilos_muestra": ${n(q.kilosMuestra)},""")
+                    appendLine("""  "kilos_castigados_muestras": ${n(q.kilosCastigadosMuestras)},""")
+                }
                 appendLine("""  "kilos_castigados": ${n(q.kilosCastigados)},""")
                 appendLine("""  "kilos_netos": ${n(q.kilosNetos)},""")
                 appendLine("""  "quintales_netos": ${n(q.quintalesNetos)},""")
@@ -386,10 +512,8 @@ object Reporte {
                 appendLine("""  "precio_por_kilo": ${n(r.precioPorKilo)},""")
                 appendLine("""  "total": ${n(r.total)},""")
                 appendLine("""  "ingreso": ${n(r.ingreso)},""")
-                appendLine("""  "bultos": [""")
-                if (bultos.isNotEmpty()) appendLine(bultos)
-                appendLine("""  ],""")
-                appendLine("""  "muestras": []""")
+                lista("bultos", bultos, ultima = false)
+                lista("muestras", muestras, ultima = true)
                 append("}")
                 return@buildString
             }
@@ -405,14 +529,17 @@ object Reporte {
             appendLine("""  "kilos_totales": ${n(r.kilosTotales)},""")
             appendLine("""  "total": ${n(r.total)},""")
             appendLine("""  "ingreso": ${n(r.ingreso)},""")
-            appendLine("""  "bultos": [""")
-            if (bultos.isNotEmpty()) appendLine(bultos)
-            appendLine("""  ],""")
-            appendLine("""  "muestras": [""")
-            if (muestras.isNotEmpty()) appendLine(muestras)
-            appendLine("""  ]""")
+            lista("bultos", bultos, ultima = false)
+            lista("muestras", muestras, ultima = true)
             append("}")
         }
+    }
+
+    /** Lista del JSON: `[]` si está vacía; si no, un elemento por línea. */
+    private fun StringBuilder.lista(nombre: String, elementos: String, ultima: Boolean) {
+        val coma = if (ultima) "" else ","
+        if (elementos.isEmpty()) appendLine("""  "$nombre": []$coma""")
+        else { appendLine("""  "$nombre": ["""); appendLine(elementos); appendLine("""  ]$coma""") }
     }
 
     private fun texto(s: String): String = buildString {

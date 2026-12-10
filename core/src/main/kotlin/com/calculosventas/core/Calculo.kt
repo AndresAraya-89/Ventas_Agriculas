@@ -19,6 +19,11 @@ data class Bulto(val numero: Int, val pesoReal: BigDecimal) {
     val redondeo: BigDecimal get() = redondearKilos(pesoReal)
     /** Positivo = se ganó con el redondeo; negativo = se perdió. */
     val diferencia: BigDecimal get() = redondeo - pesoReal
+    /**
+     * Se digitó con decimales (ej. 48.75). Lo normal es digitar el kilo entero que se dice en voz alta (RN-25);
+     * solo en ese caso se muestra lo digitado junto al bulto.
+     */
+    val conDecimales: Boolean get() = pesoReal.compareTo(redondeo) != 0
 }
 
 /**
@@ -73,27 +78,44 @@ data class ResultadoVenta(
 )
 
 /**
- * Venta con castigo en kilos por quintal, con los nombres de la hoja Ingresos del Excel del tiquisque (RP-07).
- * En [ResultadoVenta] van en las columnas genéricas: kilosNetos = brutos, kilosDescontados = castigados,
- * kilosTotales = netos y porcentajeCastigo = castigo por quintal × 100 ÷ 46.
+ * Venta por quintal con los nombres de la hoja Ingresos del Excel del tiquisque (RP-07), con cualquier
+ * forma de castigo (RF-59). En [ResultadoVenta] van en las columnas genéricas: kilosNetos = brutos,
+ * kilosDescontados = castigados, kilosTotales = netos y porcentajeCastigo = el % de la venta.
  */
 data class VentaPorQuintal(
+    /** Forma de castigo de la venta: kilos por quintal, muestras, % acordado o sin castigo. */
+    val forma: TipoCastigo,
+    /** Σ sacos redondeados; con muestras, también los sacos de muestra (el comprador se los lleva, RN-05). */
     val kilosBrutos: BigDecimal,
     val quintalesBrutos: BigDecimal,
+    /** Con kilos por quintal, el que indicó el comprador; con las otras formas, el equivalente: % × 46 ÷ 100. */
     val castigoPorQuintal: BigDecimal,
+    /** % de castigo: el de las muestras, el acordado o, con kilos por quintal, castigo × 100 ÷ 46. */
+    val porcentajeCastigo: BigDecimal,
+    /** Kilos que se rebajan: quintales brutos × castigo por quintal = kilos brutos × % ÷ 100. */
     val kilosCastigados: BigDecimal,
     val kilosNetos: BigDecimal,
     val quintalesNetos: BigDecimal,
+    /** Con muestras: Σ peso real de las muestras y Σ kilos castigados en ellas (base del %). */
+    val kilosMuestra: BigDecimal = BigDecimal.ZERO,
+    val kilosCastigadosMuestras: BigDecimal = BigDecimal.ZERO,
 ) {
     companion object {
-        /** Toma los valores de un resultado (en vivo o guardado) y el castigo por quintal de la venta. */
-        fun de(r: ResultadoVenta, castigoPorQuintal: BigDecimal) = VentaPorQuintal(
+        private val CIEN = BigDecimal(100)
+
+        /** Toma los valores de un resultado (en vivo o guardado), la forma de castigo y el castigo por quintal de la venta. */
+        fun de(r: ResultadoVenta, forma: TipoCastigo, castigoPorQuintal: BigDecimal) = VentaPorQuintal(
+            forma = forma,
             kilosBrutos = r.kilosNetos,
             quintalesBrutos = r.kilosNetos.divide(KILOS_POR_QUINTAL, MC),
-            castigoPorQuintal = castigoPorQuintal,
+            castigoPorQuintal = if (forma == TipoCastigo.KILOS_QUINTAL) castigoPorQuintal
+            else r.porcentajeCastigo.multiply(KILOS_POR_QUINTAL).divide(CIEN, MC),
+            porcentajeCastigo = r.porcentajeCastigo,
             kilosCastigados = r.kilosDescontados,
             kilosNetos = r.kilosTotales,
             quintalesNetos = r.kilosTotales.divide(KILOS_POR_QUINTAL, MC),
+            kilosMuestra = if (forma == TipoCastigo.MUESTRAS) r.kilosMuestra else BigDecimal.ZERO,
+            kilosCastigadosMuestras = if (forma == TipoCastigo.MUESTRAS) r.kilosCastigados else BigDecimal.ZERO,
         )
     }
 }
@@ -120,8 +142,7 @@ object CalculoVenta {
     }
 
     /**
-     * Cálculo con un % de castigo ya conocido (tiquisque: acordado con el comprador;
-     * ayote: 0 %). No hay muestras: los kilos netos son solo los bultos redondeados.
+     * Cálculo con un % de castigo ya conocido (acordado con el comprador; ayote: 0 %). No hay muestras: los kilos netos son solo los bultos redondeados.
      */
     fun calcularConPorcentaje(
         precioPorKilo: BigDecimal, bultos: List<Bulto>, porcentaje: BigDecimal,

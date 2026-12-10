@@ -10,6 +10,7 @@ import com.calculosventas.core.EstadoSeguridad
 import com.calculosventas.core.Muestra
 import com.calculosventas.core.RegistroResultado
 import com.calculosventas.core.ReglasVenta
+import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.UnidadPrecio
 import com.calculosventas.core.Venta
 import java.math.BigDecimal
@@ -142,6 +143,22 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
                 put("calculada", 0)
             }, "id = ?", arrayOf(ventaId.toString()))
             if (cultivoId != null && cultivoId != actual) copiarReglas(db, ventaId, cultivoId)
+        }
+    }
+
+    /**
+     * Cambia la forma de castigo de la venta (RF-58): muestras, % acordado o kilos por quintal, según
+     * lo negociado. Solo cambia la copia de reglas de la venta (RN-23); el cultivo conserva su forma
+     * habitual. Se borran los datos de castigo de la forma anterior y la venta queda sin calcular.
+     */
+    fun cambiarCastigo(ventaId: Long, nuevo: TipoCastigo) {
+        val db = writableDatabase
+        db.transaccion {
+            val venta = leer(db, ventaId, conRegistro = false)?.venta ?: return@transaccion
+            if (venta.tipoCastigo == nuevo) return@transaccion
+            venta.reglas.conCastigo(nuevo) // falla si la venta no lleva castigo (ayote) o la forma no se ofrece
+            db.execSQL(Esquema.CAMBIAR_CASTIGO_VENTA, arrayOf<Any>(nuevo.clave, ventaId))
+            Esquema.BORRAR_DATOS_CASTIGO.forEach { db.execSQL(it, arrayOf<Any>(ventaId)) }
         }
     }
 

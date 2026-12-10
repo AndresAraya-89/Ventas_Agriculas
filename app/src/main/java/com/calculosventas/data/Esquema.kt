@@ -17,6 +17,23 @@ package com.calculosventas.data
 object Esquema {
     const val VERSION = 5
 
+    /**
+     * Cambia la forma de castigo de UNA venta (RF-58, RN-23): solo su copia de reglas, nunca las del
+     * cultivo. Parámetros: clave de la regla de castigo nueva e id de la venta. La llave foránea
+     * compuesta (regla_id, grupo) impide poner una regla que no sea del grupo castigo.
+     */
+    const val CAMBIAR_CASTIGO_VENTA = """
+UPDATE reglas_venta SET regla_id = (SELECT id FROM reglas WHERE grupo = 'castigo' AND clave = ?)
+WHERE venta_id = ? AND grupo = 'castigo'"""
+
+    /** Al cambiar la forma de castigo se borran los datos de la anterior (parámetro: id de la venta). */
+    val BORRAR_DATOS_CASTIGO = listOf(
+        "DELETE FROM muestras WHERE venta_id = ?",
+        "DELETE FROM castigos_acordados WHERE venta_id = ?",
+        "DELETE FROM castigos_quintal WHERE venta_id = ?",
+        "UPDATE ventas SET calculada = 0 WHERE id = ?",
+    )
+
     // ---------- Catálogo de cultivos y reglas (ERS 1.5) ----------
 
     private fun tablaCultivos(nombre: String) = """

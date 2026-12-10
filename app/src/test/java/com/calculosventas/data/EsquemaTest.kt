@@ -244,4 +244,34 @@ class EsquemaTest {
             assertEquals(listOf("saco", "acordado", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 5))
         }
     }
+
+    /** RF-58: una venta de ñame negociada al 6 % cambia su castigo sin tocar el cultivo. */
+    @Test fun cambiarFormaDeCastigoDeUnaVenta() {
+        conexion().use { c ->
+            Esquema.CREAR.forEach { c.exec(it) }
+            c.llavesOn()
+            val name = c.uno("SELECT id FROM cultivos WHERE nombre = 'Ñame'")!!.toInt()
+            c.exec("INSERT INTO ventas (id, cultivo_id, fecha, calculada) VALUES (1, $name, '2026-12-07', 1)")
+            c.exec("INSERT INTO reglas_venta (venta_id, regla_id, grupo) SELECT 1, regla_id, grupo FROM reglas_cultivos WHERE cultivo_id = $name")
+            c.exec("INSERT INTO bultos (venta_id, numero, peso_real) VALUES (1, 1, '52.30')")
+            c.exec("INSERT INTO muestras (venta_id, numero, peso_real, kilos_castigados) VALUES (1, 1, '23.34', '2.3')")
+            fun cambiar(clave: String) {
+                c.prepareStatement(Esquema.CAMBIAR_CASTIGO_VENTA).use { it.setString(1, clave); it.setLong(2, 1); it.executeUpdate() }
+                Esquema.BORRAR_DATOS_CASTIGO.forEach { sql -> c.prepareStatement(sql).use { it.setLong(1, 1); it.executeUpdate() } }
+            }
+            cambiar("acordado")
+            c.exec("INSERT INTO castigos_acordados (venta_id, porcentaje) VALUES (1, '6')")
+            assertEquals(listOf("saco", "acordado", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
+            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", name))
+            assertEquals("0", c.uno("SELECT COUNT(*) FROM muestras WHERE venta_id = 1"))
+            assertEquals("1", c.uno("SELECT COUNT(*) FROM bultos WHERE venta_id = 1"))
+            assertEquals("0", c.uno("SELECT calculada FROM ventas WHERE id = 1"))
+            cambiar("kilos_quintal")
+            assertEquals(listOf("saco", "kilo", "kilos_quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
+            assertEquals("0", c.uno("SELECT COUNT(*) FROM castigos_acordados WHERE venta_id = 1"))
+            // Una clave que no es de castigo no se puede poner (queda NULL y la llave lo rechaza).
+            c.falla("UPDATE reglas_venta SET regla_id = (SELECT id FROM reglas WHERE grupo = 'castigo' AND clave = 'kilo') WHERE venta_id = 1 AND grupo = 'castigo'")
+            c.llavesOn()
+        }
+    }
 }

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Carpeta temporal donde la cámara deja la foto antes de copiarla, reducida, a los archivos de la app. -->
+<!-- Carpetas temporales: la cámara deja ahí la foto antes de copiarla, reducida, a los archivos de la app,
+     y el informe en PDF se arma ahí para compartirlo (no se guarda en la base de datos, RF-61). -->
 <paths>
     <cache-path name="camara" path="camara/" />
+    <cache-path name="informes" path="informes/" />
 </paths>

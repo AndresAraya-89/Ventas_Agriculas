@@ -170,3 +170,60 @@ class IngresoTest {
         assertEquals("Sacos · castigo por muestras · al millar", reglas.resumen)
     }
 }
+
+/**
+ * Tiquisque con muestras o con % acordado y los pasos del Excel (ERS 1.7, RF-59, ejemplo A.6):
+ * 310 kg en sacos, precio ₡50 000 el quintal, ingreso bajado al millar.
+ */
+class TiquisqueFormasDeCastigoTest {
+    private val fecha = LocalDate.of(2026, 12, 10)
+    private val base = Venta(1, "Tiquisque", fecha, bd("50000"), listOf(Bulto(1, bd("310"))), emptyList(),
+        unidadPrecio = UnidadPrecio.QUINTAL, castigoQuintal = bd("5"))
+
+    @Test fun conPorcentajeAcordado() {
+        val v = base.conCastigo(TipoCastigo.ACORDADO).copy(castigoAcordado = bd("6"))
+        val q = v.porQuintalExcel!!
+        assertEquals(TipoCastigo.ACORDADO, q.forma)
+        assertEquals("310.00", Formato.decimal(q.kilosBrutos))
+        assertEquals("6.74", Formato.decimal(q.quintalesBrutos))
+        assertEquals("18.60", Formato.decimal(q.kilosCastigados))
+        assertEquals("291.40", Formato.decimal(q.kilosNetos))
+        assertEquals("6.33", Formato.decimal(q.quintalesNetos))
+        assertEquals("₡316 739.13", Formato.colones(v.resultado.total))
+        assertEquals("₡316 000.00", Formato.colones(v.resultado.ingreso))
+
+        val informe = Reporte.informeSimple(v)
+        assertTrue(informe.contains("Kilos brutos"), informe)
+        assertTrue(informe.contains("Castigo acordado"), informe)
+        assertTrue(informe.contains("Quintales netos"), informe)
+        val pasos = Reporte.justificacion(v)
+        assertTrue(pasos.contains("310.00 × 6.00 % = 18.60 kg"), pasos)
+        val json = Reporte.json(v)
+        assertTrue(json.contains(""""porcentaje_castigo": 6"""), json)
+        assertTrue(json.contains(""""kilos_castigados": 18.6"""), json)
+        assertTrue(json.contains(""""ingreso": 316000"""), json)
+    }
+
+    @Test fun conMuestrasLaMuestraSeSumaALosKilosBrutos() {
+        val v = base.conCastigo(TipoCastigo.MUESTRAS)
+            .copy(muestras = listOf(Muestra.conPesoLimpio(1, bd("25.80"), bd("24.45"))))
+        val q = v.porQuintalExcel!!
+        assertEquals(TipoCastigo.MUESTRAS, q.forma)
+        assertEquals("336.00", Formato.decimal(q.kilosBrutos)) // 310 + 26 de la muestra redondeada
+        assertEquals("7.30", Formato.decimal(q.quintalesBrutos))
+        assertEquals("5.23", Formato.decimal(q.porcentajeCastigo))
+        assertEquals("17.58", Formato.decimal(q.kilosCastigados))
+        assertEquals("318.42", Formato.decimal(q.kilosNetos))
+        assertEquals("6.92", Formato.decimal(q.quintalesNetos))
+        assertEquals("₡346 107.18", Formato.colones(v.resultado.total))
+        assertEquals("₡346 000.00", Formato.colones(v.resultado.ingreso))
+
+        val informe = Reporte.informeSimple(v)
+        assertTrue(informe.contains("Kilos de muestra"), informe)
+        assertTrue(informe.contains("Kilos castigados en muestras"), informe)
+        val json = Reporte.json(v)
+        assertTrue(json.contains(""""kilos_muestra": 25.8"""), json)
+        assertTrue(json.contains(""""kilos_castigados_muestras": 1.35"""), json)
+        assertTrue(!json.contains(""""muestras": []"""), json)
+    }
+}

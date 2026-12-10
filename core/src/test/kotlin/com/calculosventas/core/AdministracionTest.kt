@@ -56,7 +56,7 @@ class ReglasVentaTest {
         val v = Venta(9, "Yuca", LocalDate.of(2026, 11, 30), BigDecimal("100000"), (1..10).map { Bulto(it, BigDecimal("46")) },
             emptyList(), UnidadPrecio.QUINTAL, BigDecimal("5"), reglas = reglas)
         assertEquals("₡950 000.00", Formato.colones(v.resultado.ingreso))
-        assertTrue(Reporte.informeSimple(v).contains("Caja 1: 46.00 → 46 kg"))
+        assertTrue(Reporte.informeSimple(v).contains("Caja 1: 46 kg"))
         assertTrue(Reporte.json(v).contains(""""bulto": "caja""""))
         assertTrue(Reporte.json(v).contains(""""castigo": "acordado""""))
     }

@@ -36,10 +36,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -61,8 +64,11 @@ import com.calculosventas.core.TipoCastigo
 import com.calculosventas.core.precioKiloDesdeQuintal
 import com.calculosventas.core.Formato
 import com.calculosventas.core.Muestra
+import com.calculosventas.core.Reporte
 import com.calculosventas.core.Bulto
+import com.calculosventas.core.Bloques
 import com.calculosventas.core.redondearKilos
+import com.calculosventas.core.Venta
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -173,7 +179,15 @@ fun PantallaBultos(vm: VentaViewModel) {
 
     val b = venta.tipoBulto
     val redondeados = venta.bultos.sumOf { it.redondeo }
-    val reales = venta.bultos.sumOf { it.pesoReal }
+    val bloques = remember(venta.bultos) { Bloques.de(venta.bultos) }
+    // Aviso del bloque de 10 que se acaba de completar (RF-62): sale al agregar el bulto 10, 20, 30…
+    var aviso by remember { mutableStateOf<String?>(null) }
+    var cantidadAnterior by remember { mutableIntStateOf(venta.bultos.size) }
+    LaunchedEffect(venta.bultos.size) {
+        val n = venta.bultos.size
+        aviso = if (n == cantidadAnterior + 1) Bloques.cerradoPor(venta.bultos, n)?.let { avisoBloqueCompleto(venta, it) } else null
+        cantidadAnterior = n
+    }
 
     PantallaBase(
         titulo = "${b.tituloPlural} · ${venta.cultivo}", onAtras = { vm.atras() }, paso = 1, pasos = pasosDe(venta), onPaso = vm::irAPaso,
@@ -187,6 +201,7 @@ fun PantallaBultos(vm: VentaViewModel) {
         },
     ) {
         ListaDeslizable(Modifier.weight(1f), cabecera = {
+            FranjaBloque(venta, aviso, onSumas = { vm.ir(Pantalla.SUMAS) })
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("${b.nuevo} ${b.singular}", fontWeight = FontWeight.SemiBold)
@@ -200,33 +215,37 @@ fun PantallaBultos(vm: VentaViewModel) {
                         modifier = Modifier.heightIn(min = 56.dp),
                     ) { Text("Agregar", fontWeight = FontWeight.SemiBold) }
                 }
-                if (peso != null) VistaRedondeo(peso)
+                if (peso != null && peso.compareTo(redondearKilos(peso)) != 0) VistaRedondeo(peso)
                 if (venta.tipoCastigo == TipoCastigo.MUESTRAS) {
                     Text("Los ${b.plural} de muestra no se registran aquí: se anotan en el paso Castigo.", fontSize = 12.sp, color = TintaSuave)
                 }
             }
+            // Solo los kilos: la pesa se lee y se dice en kilos enteros (RN-25). La cantidad está aquí, no en un título.
             Tarjeta(color = Blanco, borde = true) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Dato("${b.tituloPlural} (redondeados)", "${Formato.entero(redondeados)} kg", destacado = true)
+                    Dato("Kilos de los ${b.plural}", "${Formato.entero(redondeados)} kg", destacado = true)
                     Dato(b.tituloPlural, venta.bultos.size.toString())
                 }
-                Text(
-                    "Peso real ${Formato.decimal(reales)} kg · Redondeo ${Formato.conSigno(redondeados - reales)} kg",
-                    fontSize = 13.sp, color = TintaSuave,
-                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Registro de ${b.plural} (${venta.bultos.size})", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = { corregir = true }) { Text("Cambiar cultivo o categoría", fontSize = 13.sp, color = Azul) }
             }
         }) {
-            items(venta.bultos.reversed(), key = { it.numero }) { s ->
-                FilaRegistro(
-                    etiqueta = "${b.titulo} ${s.numero}",
-                    principal = "${Formato.entero(s.redondeo)} kg",
-                    secundario = "Real ${Formato.decimal(s.pesoReal)} · ${Formato.conSigno(s.diferencia)}",
-                    onEditar = { editar = s }, onBorrar = { borrar = s },
-                )
+            // El último arriba; encima de cada bloque de 10 terminado, una franja con su suma (RF-09, RN-24).
+            venta.bultos.reversed().forEach { s ->
+                if (s.numero % Bloques.TAMANO == 0) {
+                    bloques.getOrNull(s.numero / Bloques.TAMANO - 1)?.let { bloque ->
+                        item(key = "bloque-${bloque.desde}") { SeparadorBloque(venta, bloque) }
+                    }
+                }
+                item(key = s.numero) {
+                    FilaRegistro(
+                        etiqueta = "${b.titulo} ${s.numero}",
+                        principal = "${Formato.entero(s.redondeo)} kg",
+                        secundario = if (s.conDecimales) "Digitado ${Formato.decimal(s.pesoReal)}" else null,
+                        onEditar = { editar = s }, onBorrar = { borrar = s },
+                    )
+                }
             }
         }
     }
@@ -286,16 +305,17 @@ private fun ListaDeslizable(
 @Composable
 private fun VistaRedondeo(peso: BigDecimal) {
     val r = redondearKilos(peso)
+    // Solo cuando se digitan decimales (RF-08): a qué kilo entero se redondea.
     Surface(color = Blanco, shape = RoundedCornerShape(10.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Redondeo: ${Formato.entero(r)} kg", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text("Diferencia: ${Formato.conSigno(r - peso)} kg", fontSize = 14.sp, color = AzulOscuro)
-        }
+        Text(
+            "Se registra como ${Formato.entero(r)} kg (desde .50 sube al kilo siguiente)",
+            fontSize = 14.sp, color = AzulOscuro, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
 
 @Composable
-fun FilaRegistro(etiqueta: String, principal: String, secundario: String, onEditar: () -> Unit, onBorrar: () -> Unit) {
+fun FilaRegistro(etiqueta: String, principal: String, secundario: String?, onEditar: () -> Unit, onBorrar: () -> Unit) {
     Surface(shape = RoundedCornerShape(14.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = AzulClaro, shape = RoundedCornerShape(8.dp)) {
@@ -303,7 +323,7 @@ fun FilaRegistro(etiqueta: String, principal: String, secundario: String, onEdit
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(principal, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(secundario, fontSize = 12.sp, color = TintaSuave)
+                if (secundario != null) Text(secundario, fontSize = 12.sp, color = TintaSuave)
             }
             IconButton(onClick = onEditar) { Icon(Icons.Filled.Edit, contentDescription = "Editar $etiqueta", tint = Azul) }
             IconButton(onClick = onBorrar) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar $etiqueta", tint = TintaSuave) }
@@ -331,6 +351,7 @@ fun PantallaCastigo(vm: VentaViewModel) {
         abajo = { BotonPrincipal("Continuar al resumen", onClick = { vm.ir(Pantalla.RESUMEN) }) },
     ) {
         ListaDeslizable(Modifier.weight(1f), cabecera = {
+            FormaCastigo(vm, venta)
             Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Nueva muestra", fontWeight = FontWeight.SemiBold)
@@ -367,8 +388,10 @@ fun PantallaCastigo(vm: VentaViewModel) {
                     Dato("Castigados", Formato.decimal(r.kilosCastigados))
                     Dato("% castigo", Formato.porcentaje(r.porcentajeCastigo), destacado = true)
                 }
+                // En el tiquisque (precio por quintal) las muestras van a los kilos brutos, como en su Excel (RF-59).
+                val destino = if (venta.porQuintalExcel != null) "kilos brutos" else "kilos netos"
                 Text(
-                    "Las muestras también se pagan: ${Formato.entero(muestrasRedondeadas)} kg se suman a los kilos netos (${Formato.entero(r.kilosNetos)} kg).",
+                    "Las muestras también se pagan: ${Formato.entero(muestrasRedondeadas)} kg se suman a los $destino (${Formato.entero(r.kilosNetos)} kg).",
                     fontSize = 13.sp, color = AzulOscuro,
                 )
             }
@@ -403,6 +426,12 @@ fun PantallaCastigo(vm: VentaViewModel) {
 @Composable
 fun PantallaResumen(vm: VentaViewModel) {
     val venta = vm.venta ?: return
+    // Si cambia la forma de castigo (RF-58), los campos se arman de nuevo para la forma nueva.
+    key(venta.tipoCastigo) { Resumen(vm, venta) }
+}
+
+@Composable
+private fun Resumen(vm: VentaViewModel, venta: Venta) {
     val tipo = venta.tipoCastigo
     val permiteQuintal = venta.reglas.permiteQuintal
     // Con solo precio por quintal no hay nada que escoger (RF-48).
@@ -425,7 +454,8 @@ fun PantallaResumen(vm: VentaViewModel) {
     }
     var castigoTxt by remember {
         mutableStateOf(
-            previo?.castigo ?: (venta.castigoAcordado ?: venta.castigoQuintal ?: castigoAnterior)?.toPlainString() ?: ""
+            previo?.castigo?.takeIf { it.isNotEmpty() }
+                ?: (venta.castigoAcordado ?: venta.castigoQuintal ?: castigoAnterior)?.toPlainString() ?: ""
         )
     }
     var avisoSinMuestras by remember { mutableStateOf(false) }
@@ -488,6 +518,7 @@ fun PantallaResumen(vm: VentaViewModel) {
                 }
                 Text("El precio que acordó con el comprador para esta categoría.", fontSize = 13.sp, color = TintaSuave)
             }
+            FormaCastigo(vm, venta)
             when (tipo) {
                 TipoCastigo.ACORDADO -> Tarjeta {
                     Text("Castigo acordado (%)", fontWeight = FontWeight.SemiBold)
@@ -533,7 +564,7 @@ fun PantallaResumen(vm: VentaViewModel) {
                             // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
                             add("Kilos brutos" to "${Formato.decimal(q.kilosBrutos)} kg")
                             add("Quintales brutos" to "${Formato.decimal(q.quintalesBrutos)} qq")
-                            add("Castigo por quintal" to "${Formato.decimal(q.castigoPorQuintal)} kg")
+                            addAll(Reporte.filasCastigoExcel(q))
                             add("Kilos castigados" to "${Formato.decimal(q.kilosCastigados)} kg")
                             add("Kilos netos" to "${Formato.decimal(q.kilosNetos)} kg")
                             add("Quintales netos" to "${Formato.decimal(q.quintalesNetos)} qq")
@@ -570,9 +601,45 @@ fun PantallaResumen(vm: VentaViewModel) {
         AlertDialog(
             onDismissRequest = { avisoSinMuestras = false },
             title = { Text("Sin muestras") },
-            text = { Text("No se registraron muestras: el castigo será 0 %.") },
+            text = { Text("No se registraron muestras: el castigo será 0 %. Si acordaron un % con el comprador, cámbielo en «Forma de castigo».") },
             confirmButton = { TextButton(onClick = { avisoSinMuestras = false; calcular() }) { Text("Calcular igual", color = Azul, fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { avisoSinMuestras = false; vm.irAlCastigo() }) { Text("Registrar muestras", color = TintaSuave) } },
+            containerColor = Blanco,
+        )
+    }
+}
+
+/**
+ * «Forma de castigo» de la venta (RF-58): por muestras, % acordado o kilos por quintal, según lo que se
+ * negoció con el comprador. Solo cambia esta venta; el cultivo conserva su forma habitual (RN-23).
+ * No aparece en las ventas sin castigo (ayote).
+ */
+@Composable
+private fun FormaCastigo(vm: VentaViewModel, venta: Venta) {
+    if (!venta.reglas.castigoElegible) return
+    var confirmar by remember { mutableStateOf<TipoCastigo?>(null) }
+    Tarjeta {
+        Text("Forma de castigo", fontWeight = FontWeight.SemiBold)
+        Selector(TipoCastigo.DE_VENTA.map { it.opcion }, venta.tipoCastigo.opcion, { o ->
+            val nuevo = TipoCastigo.DE_VENTA.first { it.opcion == o }
+            if (nuevo != venta.tipoCastigo) {
+                if (venta.muestras.isNotEmpty()) confirmar = nuevo else vm.cambiarCastigo(nuevo)
+            }
+        })
+        Text("La que negoció con el comprador. Solo cambia esta venta: el cultivo sigue con su forma de siempre.",
+            fontSize = 13.sp, color = TintaSuave)
+    }
+    confirmar?.let { nuevo ->
+        val n = venta.muestras.size
+        AlertDialog(
+            onDismissRequest = { confirmar = null },
+            title = { Text("Cambiar la forma de castigo") },
+            text = {
+                Text("Esta venta tiene $n ${if (n == 1) "muestra" else "muestras"}. Si cambia a ${nuevo.opcion}, " +
+                    "${if (n == 1) "se eliminará" else "se eliminarán"}. ¿Continuar?")
+            },
+            confirmButton = { TextButton(onClick = { confirmar = null; vm.cambiarCastigo(nuevo) }) { Text("Cambiar", color = Azul, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { confirmar = null }) { Text("Cancelar", color = TintaSuave) } },
             containerColor = Blanco,
         )
     }

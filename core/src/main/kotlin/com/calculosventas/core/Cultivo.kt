@@ -13,7 +13,24 @@ enum class TipoCastigo(val clave: String) {
     /** Se selecciona a mano al pesar, así que no hay castigo. */
     NO_APLICA("no_aplica"),
     /** El comprador castiga unos kilos por cada quintal de 46 kg (tiquisque, RN-20); no se pesan muestras. */
-    KILOS_QUINTAL("kilos_quintal"),
+    KILOS_QUINTAL("kilos_quintal");
+
+    /** Nombre corto de la opción en «Forma de castigo» (RF-58). */
+    val opcion: String
+        get() = when (this) {
+            MUESTRAS -> "Con muestras"
+            ACORDADO -> "% acordado"
+            NO_APLICA -> "Sin castigo"
+            KILOS_QUINTAL -> "Kilos por quintal"
+        }
+
+    companion object {
+        /**
+         * Formas de castigo que el productor puede escoger en cada venta, según lo que negocie con
+         * el comprador (RN-23). «Sin castigo» no está: un cultivo sin castigo (ayote) no tiene la opción.
+         */
+        val DE_VENTA: List<TipoCastigo> = listOf(MUESTRAS, ACORDADO, KILOS_QUINTAL)
+    }
 }
 
 /** Qué se hace con el total para obtener el ingreso (grupo «ingreso» del catálogo, RN-21). */
@@ -112,6 +129,15 @@ data class ReglasVenta(
     /** Claves de las reglas, en el orden del catálogo (para guardarlas en la base de datos). */
     val claves: List<String>
         get() = listOf(bulto.clave, castigo.clave) + UnidadPrecio.entries.filter { it in precios }.map { it.clave } + ingreso.clave
+
+    /** La venta puede cambiar su forma de castigo (RF-58): solo si lleva castigo. */
+    val castigoElegible: Boolean get() = castigo in TipoCastigo.DE_VENTA
+
+    /** Las mismas reglas con otra forma de castigo (RN-23); el bulto, el precio y el ingreso no cambian. */
+    fun conCastigo(nuevo: TipoCastigo): ReglasVenta {
+        require(castigoElegible && nuevo in TipoCastigo.DE_VENTA) { "Esta venta no puede usar el castigo «${nuevo.opcion}»." }
+        return copy(castigo = nuevo)
+    }
 
     /** Pasos de la venta: con castigo por muestras hay un paso de castigo. */
     val pasos: List<String>

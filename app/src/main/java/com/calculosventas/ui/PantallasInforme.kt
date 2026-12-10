@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,9 +35,15 @@ import androidx.compose.ui.unit.sp
 import com.calculosventas.Pantalla
 import com.calculosventas.VentaViewModel
 import com.calculosventas.core.Formato
+import com.calculosventas.core.InformePdf
 import com.calculosventas.core.Reporte
 import com.calculosventas.core.TipoCastigo
+import com.calculosventas.data.PdfVenta
 import com.calculosventas.data.VentaGuardada
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ============ Informe ============
 
@@ -75,54 +82,14 @@ fun PantallaInforme(vm: VentaViewModel) {
             if (calculada) BotonSecundario("Ver justificación del cálculo", onClick = { vm.ir(Pantalla.JUSTIFICACION) })
             Surface(shape = RoundedCornerShape(16.dp), border = BorderStroke(1.5.dp, AzulBorde), color = Blanco) {
                 Column {
-                    val q = venta.porQuintalExcel
-                    val filas = if (q != null) buildList {
-                        // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
-                        add("ID venta" to venta.id.toString())
-                        add("Tipo" to venta.categoria)
-                        add("Kilos brutos" to Formato.decimal(q.kilosBrutos))
-                        add("Quintales brutos" to Formato.decimal(q.quintalesBrutos))
-                        add("Castigo por quintal" to "${Formato.decimal(q.castigoPorQuintal)} kg")
-                        add("Kilos castigados" to Formato.decimal(q.kilosCastigados))
-                        add("Kilos netos" to Formato.decimal(q.kilosNetos))
-                        add("Quintales netos" to Formato.decimal(q.quintalesNetos))
-                        if (venta.porQuintal) add("Precio por quintal" to Formato.colones(venta.precioQuintal!!))
-                        else add("Precio por kilo" to Formato.colones(r.precioPorKilo))
-                        add("Total" to Formato.colones(r.total))
-                        add("Ingreso" to Formato.colones(r.ingreso))
-                        add("Fecha" to venta.fecha.format(FECHA))
-                    } else buildList {
-                        add("ID venta" to venta.id.toString())
-                        add("Categoría" to venta.categoria)
-                        if (venta.porQuintal) add("Precio por quintal (46 kg)" to Formato.colones(venta.precioQuintal!!))
-                        add("Precio (por kilo)" to Formato.colones(r.precioPorKilo))
-                        add("Kilos netos" to Formato.decimal(r.kilosNetos))
-                        when (venta.tipoCastigo) {
-                            TipoCastigo.MUESTRAS -> {
-                                add("Kilos de muestra" to Formato.decimal(r.kilosMuestra))
-                                add("Kilos castigados en muestras" to Formato.decimal(r.kilosCastigados))
-                                add("Porcentaje de castigo" to Formato.porcentaje(r.porcentajeCastigo))
-                                add("Kilos descontados" to Formato.decimal(r.kilosDescontados))
-                            }
-                            TipoCastigo.ACORDADO -> {
-                                add("Castigo acordado" to Formato.porcentaje(r.porcentajeCastigo))
-                                add("Kilos descontados" to Formato.decimal(r.kilosDescontados))
-                            }
-                            TipoCastigo.NO_APLICA -> add("Castigo" to "No aplica")
-                            TipoCastigo.KILOS_QUINTAL -> {}
-                        }
-                        add("Kilos totales" to Formato.decimal(r.kilosTotales))
-                        if (venta.alMillar) add("Total" to Formato.colones(r.total))
-                        add("Ingreso" to Formato.colones(r.ingreso))
-                        add("Fecha" to venta.fecha.format(FECHA))
-                    }
+                    val filas = Reporte.filasInforme(venta)
                     filas.forEachIndexed { i, (k, v) ->
                         FilaDato(k, v, fuerte = k == "Ingreso")
                         if (i < filas.lastIndex) HorizontalDivider(color = AzulBorde)
                     }
                 }
             }
-            Tarjeta {
+            if (Reporte.hayDecimales(venta)) Tarjeta {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Dato(if (venta.tipoCastigo == TipoCastigo.MUESTRAS) "Peso real (${venta.tipoBulto.plural} + muestras)" else "Peso real (${venta.tipoBulto.plural})", "${Formato.decimal(r.pesoReal)} kg")
                     Dato("Redondeo", "${Formato.conSigno(r.diferenciaRedondeo)} kg")
@@ -155,6 +122,8 @@ fun PantallaCompartir(vm: VentaViewModel) {
     val context = LocalContext.current
     val simple = remember(venta) { Reporte.informeSimple(venta) }
     val json = remember(venta) { Reporte.json(venta) }
+    val alcance = rememberCoroutineScope()
+    var armando by remember { mutableStateOf(false) }
 
     PantallaBase(titulo = "Compartir por WhatsApp", onAtras = { vm.atras() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -168,7 +137,32 @@ fun PantallaCompartir(vm: VentaViewModel) {
             BotonPrincipal("Enviar informe simple", onClick = { compartirTexto(context, simple) })
 
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("B · Respaldo de datos (JSON)", fontWeight = FontWeight.Bold)
+                Text("B · Informe en PDF", fontWeight = FontWeight.Bold)
+                Text("Con todos los ${venta.tipoBulto.plural}", fontSize = 12.sp, color = TintaSuave)
+            }
+            Surface(color = AzulClaro, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Resumen, ingreso, muestras y los ${venta.bultos.size} ${venta.tipoBulto.plural} en listas de 10 con su suma. " +
+                        "Ideal cuando son muchos ${venta.tipoBulto.plural} y el texto se corta en WhatsApp. " +
+                        "El PDF se arma en el momento y no se guarda en el teléfono.",
+                    fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp),
+                )
+            }
+            BotonPrincipal(if (armando) "Armando el PDF…" else "Compartir PDF", onClick = {
+                if (armando) return@BotonPrincipal
+                armando = true
+                alcance.launch {
+                    val archivo = runCatching {
+                        withContext(Dispatchers.IO) { PdfVenta.crear(context, InformePdf.de(venta)) }
+                    }.getOrNull()
+                    armando = false
+                    if (archivo != null) PdfVenta.compartir(context, archivo)
+                    else Toast.makeText(context, "No se pudo crear el PDF", Toast.LENGTH_LONG).show()
+                }
+            })
+
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("C · Respaldo de datos (JSON)", fontWeight = FontWeight.Bold)
                 Text("Para el Excel en casa", fontSize = 12.sp, color = TintaSuave)
             }
             Surface(color = AzulOscuro, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {

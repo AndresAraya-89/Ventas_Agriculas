@@ -23,7 +23,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 enum class Pantalla {
-    INICIO, BULTOS, CASTIGO, RESUMEN, INFORME, COMPARTIR, HISTORIAL, MANUAL, JUSTIFICACION,
+    INICIO, BULTOS, SUMAS, CASTIGO, RESUMEN, INFORME, COMPARTIR, HISTORIAL, MANUAL, JUSTIFICACION,
     ADMIN_PIN, ADMIN_CULTIVOS, ADMIN_CULTIVO, ADMIN_CAMBIAR_PIN,
 }
 
@@ -156,6 +156,20 @@ class VentaViewModel(app: Application) : AndroidViewModel(app) {
     fun calcular(precio: BigDecimal, unidad: UnidadPrecio, castigoAcordado: BigDecimal?, castigoQuintal: BigDecimal?) {
         conVenta { db.calcular(it, precio, unidad, castigoAcordado, castigoQuintal); borradores.remove(it) }
         irAlInforme()
+    }
+
+    /**
+     * Cambia la forma de castigo de la venta (RF-58): solo esta venta, el cultivo no cambia (RN-23).
+     * Lleva al paso donde se registra el castigo: con muestras, la pantalla Castigo; con % acordado
+     * o kilos por quintal, la pantalla Calcular, donde se escribe el número.
+     */
+    fun cambiarCastigo(nuevo: TipoCastigo) {
+        conVenta { id ->
+            db.cambiarCastigo(id, nuevo)
+            borradores[id]?.let { borradores[id] = it.copy(castigo = "") }
+        }
+        val v = venta ?: return
+        irAPaso(if (nuevo == TipoCastigo.MUESTRAS) 1 else pantallasDePasos(v).lastIndex)
     }
 
     /** Castigo por quintal de la venta anterior del mismo cultivo, para llenar el campo (RF-53). */

@@ -11,6 +11,10 @@ App Android **sin internet** para productores agrícolas. Registra el peso de ca
   - **Por muestras:** se anota el peso real de cada muestra y los kilos castigados en ella. El % se calcula con el **peso real**, y las muestras se suman a los kilos netos porque también se pagan. El bulto de muestra se registra solo como muestra, no también como bulto.
   - **% acordado:** el comprador indica el porcentaje de una vez, sin pesar muestras.
   - **Sin castigo:** cuando el producto se selecciona a mano al pesarlo.
+- **Forma de castigo por venta:** si en una venta el comprador negocia otra forma de castigo (por ejemplo, un 6 % en lugar de muestras), se escoge en «Forma de castigo»: con muestras, % acordado o kilos por quintal. Solo cambia esa venta; el producto conserva su regla. Los productos sin castigo no tienen esta opción.
+- **Venta por quintal como en su hoja de trabajo:** los productos que se venden por quintal muestran los pasos de su hoja (kilos brutos, quintales brutos, castigo, kilos castigados, kilos netos, quintales netos, total e ingreso al millar) con cualquier forma de castigo. Los bultos de muestra se suman a los kilos brutos.
+- **Informe en PDF:** la venta completa en un PDF para enviarlo por WhatsApp, sin límite de bultos: resumen, ingreso, muestras y los bultos en listas de 10 con su suma y el acumulado, para comparar con las cuentas en papel. Se arma en el momento y no se guarda en el teléfono.
+- **Bultos de 10 en 10:** mientras se pesa, una franja muestra el bloque de 10 que se está llenando y su suma; la lista suma cada bloque terminado y la pantalla «Sumas de 10 en 10» trae todos, para confirmar las cuentas con quienes apuntan en papel. El peso se digita como se dice al pesar, en kilos enteros; si se escriben decimales, se redondean solos.
 - **Precio:** por kilo o, si el comprador lo da así, por quintal de 46 kg (precio por kilo = quintal ÷ 46, con todos los decimales).
 - **Cálculo e informe:** da los kilos descontados, los kilos totales y el ingreso final. La fecha se pone sola, y el resultado queda guardado como registro de lo que se le mostró al comprador.
 - **Compartir por WhatsApp:**
