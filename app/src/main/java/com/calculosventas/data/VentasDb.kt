@@ -50,6 +50,7 @@ class VentasDb(context: Context) : SQLiteOpenHelper(context, "ventas.db", null, 
         if (oldVersion < 3) Esquema.MIGRAR_V2_A_V3.forEach(db::execSQL)
         if (oldVersion < 4) Esquema.MIGRAR_V3_A_V4.forEach(db::execSQL)
         if (oldVersion < 5) Esquema.MIGRAR_V4_A_V5.forEach(db::execSQL)
+        if (oldVersion < 6) Esquema.MIGRAR_V5_A_V6.forEach(db::execSQL)
         db.rawQuery("PRAGMA foreign_key_check", null).use { c ->
             check(!c.moveToFirst()) { "La migración dejó referencias rotas en ${c.getString(0)}" }
         }

@@ -85,8 +85,8 @@ class TiquisqueExcelTest {
     @Test fun informeConLosNombresDelExcel() {
         val t = Reporte.informeSimple(venta(1, "310", "50000"))
         val esperado = listOf(
-            "Tipo: Primera", "Kilos brutos: 310.00", "Quintales brutos: 6.74", "Castigo por quintal: 5.00 kg",
-            "Kilos castigados: 33.70", "Kilos netos: 276.30", "Quintales netos: 6.01", "Precio por quintal: ₡50 000.00",
+            "TIQUISQUE · PRIMERA", "Precio por quintal: ₡50 000.00", "Kilos brutos: 310.00 kg (1 saco)", "Quintales brutos: 6.74 qq",
+            "Castigo por quintal: 5.00 kg", "Kilos castigados: 33.70 kg", "Kilos netos: 276.30 kg", "Quintales netos: 6.01 qq",
             "Total: ₡300 330.81", "*INGRESO: ₡300 000.00* (bajado al millar)",
         )
         var desde = 0
@@ -147,8 +147,9 @@ class IngresoTest {
     }
 
     @Test fun nameExactoTotalIgualAlIngreso() {
+        val exacto = ReglasVenta(TipoBulto.SACO, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO))
         val v = Venta(1, "Ñame", LocalDate.of(2026, 12, 1), bd("800"), listOf(Bulto(1, bd("61.62")), Bulto(2, bd("61.40"))),
-            listOf(Muestra(1, bd("23.34"), bd("2.3"))))
+            listOf(Muestra(1, bd("23.34"), bd("2.3"))), reglas = exacto)
         assertEquals(v.resultado.total, v.resultado.ingreso)
         assertTrue(!Reporte.informeSimple(v).contains("Total:"))
         assertTrue(Reporte.json(v).contains(""""redondeo_ingreso": "exacto""""))
@@ -219,8 +220,8 @@ class TiquisqueFormasDeCastigoTest {
         assertEquals("₡346 000.00", Formato.colones(v.resultado.ingreso))
 
         val informe = Reporte.informeSimple(v)
-        assertTrue(informe.contains("Kilos de muestra"), informe)
-        assertTrue(informe.contains("Kilos castigados en muestras"), informe)
+        assertTrue(informe.contains("Kilos brutos: 336.00 kg (1 saco + 1 muestra)"), informe)
+        assertTrue(informe.contains("Castigo calculado (1 muestra): 5.23 %"), informe)
         val json = Reporte.json(v)
         assertTrue(json.contains(""""kilos_muestra": 25.8"""), json)
         assertTrue(json.contains(""""kilos_castigados_muestras": 1.35"""), json)

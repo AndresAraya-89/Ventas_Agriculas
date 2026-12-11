@@ -134,15 +134,14 @@ class BloquesTest {
         val enteros = Venta(1, "Ñame", LocalDate.of(2026, 12, 10), BigDecimal("800"), bultos(3, "49"), emptyList(),
             castigoAcordado = BigDecimal("6"), reglas = sacos)
         val t = Reporte.informeSimple(enteros)
-        assertTrue(t.contains("Saco 1: 49 kg\n"), t)
-        assertTrue(!t.contains("Redondeo:") && !t.contains("digitado"), t)
+        assertTrue(!t.contains("Saco 1:") && !t.contains("Redondeo:") && !t.contains("digitado"), t)
         assertTrue(!InformePdf.de(enteros).bultosConDecimales)
         assertEquals("", InformePdf.de(enteros).cuadroFinal.first().pesoReal)
 
         val conDecimal = enteros.copy(bultos = enteros.bultos + Bulto(4, BigDecimal("48.75")))
+        // El resumen de WhatsApp no lleva la lista ni el redondeo (RF-64): eso queda en el PDF.
         val t2 = Reporte.informeSimple(conDecimal)
-        assertTrue(t2.contains("Saco 4: 49 kg (digitado 48.75)"), t2)
-        assertTrue(t2.contains("Redondeo: +0.25 kg"), t2)
+        assertTrue(!t2.contains("Saco 4:") && !t2.contains("Redondeo:"), t2)
         assertTrue(InformePdf.de(conDecimal).bultosConDecimales)
     }
 }

@@ -113,13 +113,15 @@ data class InformePdf(
             // Línea del cálculo: de dónde sale el ingreso.
             val calculo = buildString {
                 append("Cálculo: ")
+                val sinRedondear = Reporte.kilosTotalesSinRedondear(venta)
                 if (q != null) {
-                    append("${f.decimal(q.kilosBrutos)} kg − ${f.decimal(q.kilosCastigados)} kg castigados = ${f.decimal(q.kilosNetos)} kg; ")
+                    val castigados = sinRedondear?.let { q.kilosBrutos - it } ?: q.kilosCastigados
+                    append("${f.decimal(q.kilosBrutos)} kg − ${f.decimal(castigados)} kg castigados = ${Reporte.conRedondeoKilos(venta, q.kilosNetos)}; ")
                     if (venta.porQuintal) append("${f.decimal(q.quintalesNetos)} qq × ${f.colones(venta.precioQuintal!!)}")
                     else append("${f.decimal(q.kilosNetos)} kg × ${f.colones(r.precioPorKilo)}")
                 } else {
                     if (venta.tipoCastigo == TipoCastigo.NO_APLICA) append("${f.decimal(r.kilosNetos)} kg")
-                    else append("${f.decimal(r.kilosNetos)} kg − ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(r.kilosTotales)} kg")
+                    else append("${f.decimal(r.kilosNetos)} kg − ${f.porcentaje(r.porcentajeCastigo)} = ${Reporte.conRedondeoKilos(venta, r.kilosTotales)}")
                     append(" × ${f.colones(r.precioPorKilo)}")
                 }
                 append(" = ${f.colones(r.total)}")

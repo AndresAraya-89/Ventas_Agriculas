@@ -26,9 +26,14 @@ class FormaCastigoTest {
         val r = v.resultado
         assertEquals(0, bd("201").compareTo(r.kilosNetos))
         assertEquals(0, bd("6").compareTo(r.porcentajeCastigo))
-        assertEquals(0, bd("12.06").compareTo(r.kilosDescontados))
-        assertEquals(0, bd("188.94").compareTo(r.kilosTotales))
-        assertEquals("₡151 152.00", Formato.colones(r.ingreso))
+        // El ñame paga kilos enteros (RN-26): 201 − 6 % = 188.94 → 189 kg; descontados 201 − 189 = 12 kg.
+        assertEquals(0, bd("12").compareTo(r.kilosDescontados))
+        assertEquals(0, bd("189").compareTo(r.kilosTotales))
+        assertEquals("₡151 200.00", Formato.colones(r.ingreso))
+        // Con «Ingreso exacto» (ventas anteriores a la 1.8) da lo del ejemplo A.5: 188.94 kg y ₡151 152.00.
+        val exacta = v.copy(reglas = v.reglas.copy(ingreso = RedondeoIngreso.EXACTO)).resultado
+        assertEquals(0, bd("188.94").compareTo(exacta.kilosTotales))
+        assertEquals("₡151 152.00", Formato.colones(exacta.ingreso))
     }
 
     @Test fun elInformeYElJsonDicenLaFormaDeLaVenta() {

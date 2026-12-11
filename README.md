@@ -16,11 +16,12 @@ App Android **sin internet** para productores agrícolas. Registra el peso de ca
 - **Informe en PDF:** la venta completa en un PDF para enviarlo por WhatsApp, sin límite de bultos: resumen, ingreso, muestras y los bultos en listas de 10 con su suma y el acumulado, para comparar con las cuentas en papel. Se arma en el momento y no se guarda en el teléfono.
 - **Bultos de 10 en 10:** mientras se pesa, una franja muestra el bloque de 10 que se está llenando y su suma; la lista suma cada bloque terminado y la pantalla «Sumas de 10 en 10» trae todos, para confirmar las cuentas con quienes apuntan en papel. El peso se digita como se dice al pesar, en kilos enteros; si se escriben decimales, se redondean solos.
 - **Precio:** por kilo o, si el comprador lo da así, por quintal de 46 kg (precio por kilo = quintal ÷ 46, con todos los decimales).
-- **Cálculo e informe:** da los kilos descontados, los kilos totales y el ingreso final. La fecha se pone sola, y el resultado queda guardado como registro de lo que se le mostró al comprador.
+- **Cálculo e informe:** da los kilos descontados, los kilos totales y el ingreso final. Si el producto tiene esa regla, los kilos totales después del castigo se pagan en kilos enteros (1 779.04 → 1 779 kg; desde .50 sube). La fecha se pone sola, y el resultado queda guardado como registro de lo que se le mostró al comprador.
 - **Compartir por WhatsApp:**
-  1. **Informe simple** con la lista de bultos. Es el que más se usa.
-  2. **Respaldo JSON**, para pasarlo al Excel en casa.
-  3. **Justificación del cálculo** de esa venta, para mostrarla al comprador.
+  1. **Informe en PDF**, la primera opción: es el informe formal, con todos los bultos.
+  2. **Resumen por WhatsApp**: solo los datos de la venta y el ingreso, sin la lista de bultos, para que el mensaje no se corte.
+  3. **Respaldo JSON**, para pasarlo al Excel en casa.
+  4. **Justificación del cálculo** de esa venta, para mostrarla al comprador.
 - **Navegación entre pasos:** la barra de pasos del encabezado (por ejemplo «1 Sacos · 2 Castigo · 3 Calcular») se puede tocar para ir directo a cualquier paso y revisar un dato, sin perder el precio ni el % escritos.
 - **Historial:** todas las ventas quedan guardadas en el teléfono (SQLite).
 - **Administración (con PIN):** desde la app se agregan productos nuevos con su foto y descripción, y se escogen sus reglas de venta: el bulto (saco o caja), el castigo (por muestras, % acordado o sin castigo) y el precio (por kilo, por quintal o los dos). Cada venta guarda una copia de sus reglas, así un cambio solo afecta las ventas nuevas. El PIN se recupera con una pregunta de seguridad y se bloquea 5 minutos tras 5 intentos fallidos.

@@ -33,15 +33,23 @@ enum class TipoCastigo(val clave: String) {
     }
 }
 
-/** Qué se hace con el total para obtener el ingreso (grupo «ingreso» del catálogo, RN-21). */
+/** Cómo se redondea lo que se paga (grupo «ingreso» del catálogo, RN-21 y RN-26). */
 enum class RedondeoIngreso(val clave: String) {
     /** El ingreso es el total con sus decimales. */
     EXACTO("exacto"),
+    /**
+     * Los kilos totales (después del castigo) se redondean al kilo entero antes de multiplicar por el precio,
+     * con la misma regla de los bultos: 1 779.04 → 1 779 kg; 1 779.50 → 1 780 kg (RN-26). Nadie paga fracciones de kilo.
+     */
+    KILO_ENTERO("kilo_entero"),
     /** Se cortan los cientos y los decimales, nunca se sube: ₡218 950.85 → ₡218 000 (se paga de contado). */
     MILLAR("millar");
 
+    /** Kilos totales que se pagan: con [KILO_ENTERO], redondeados al kilo entero; si no, con todos sus decimales. */
+    fun kilos(kilosTotales: BigDecimal): BigDecimal = if (this == KILO_ENTERO) redondearKilos(kilosTotales) else kilosTotales
+
     fun aplicar(total: BigDecimal): BigDecimal = when (this) {
-        EXACTO -> total
+        EXACTO, KILO_ENTERO -> total
         MILLAR -> total.divide(MIL, 0, RoundingMode.DOWN).multiply(MIL)
     }
 
@@ -102,6 +110,8 @@ object CatalogoReglas {
         Regla(7, GrupoRegla.PRECIO, "quintal", "Precio por quintal (46 kg)", "Precio por kilo = quintal ÷ 46"),
         Regla(8, GrupoRegla.CASTIGO, "kilos_quintal", "Castigo en kilos por quintal", "El comprador castiga unos kilos por cada quintal"),
         Regla(9, GrupoRegla.INGRESO, "exacto", "Ingreso exacto", "Se paga el total con sus decimales"),
+        // Va después de «exacto» para que la lista de la administración quede de menos a más redondeo.
+        Regla(11, GrupoRegla.INGRESO, "kilo_entero", "Kilos totales al kilo entero", "Los kilos a pagar se redondean: 1 779.04 → 1 779 kg"),
         Regla(10, GrupoRegla.INGRESO, "millar", "Ingreso bajado al millar", "Se cortan los cientos: ₡218 950 → ₡218 000"),
     )
 
@@ -158,7 +168,11 @@ data class ReglasVenta(
                 permiteQuintal -> " · solo quintal"
                 else -> ""
             }
-            val ingresoTxt = if (ingreso == RedondeoIngreso.MILLAR) " · al millar" else ""
+            val ingresoTxt = when (ingreso) {
+                RedondeoIngreso.MILLAR -> " · al millar"
+                RedondeoIngreso.KILO_ENTERO -> " · kilo entero"
+                RedondeoIngreso.EXACTO -> ""
+            }
             return "${bulto.tituloPlural} · $castigoTxt$precioTxt$ingresoTxt"
         }
 
@@ -181,9 +195,9 @@ data class ReglasVenta(
         /** Configuración inicial de los cuatro cultivos con que se instala la aplicación (ERS, sección 2.1.1). */
         val INICIALES: Map<String, ReglasVenta> = mapOf(
             "Tiquisque" to ReglasVenta(TipoBulto.SACO, TipoCastigo.KILOS_QUINTAL, setOf(UnidadPrecio.KILO, UnidadPrecio.QUINTAL), RedondeoIngreso.MILLAR),
-            "Ayote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.NO_APLICA, setOf(UnidadPrecio.KILO)),
-            "Camote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO)),
-            "Ñame" to ReglasVenta(TipoBulto.SACO, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO)),
+            "Ayote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.NO_APLICA, setOf(UnidadPrecio.KILO), RedondeoIngreso.KILO_ENTERO),
+            "Camote" to ReglasVenta(TipoBulto.CAJA, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO), RedondeoIngreso.KILO_ENTERO),
+            "Ñame" to ReglasVenta(TipoBulto.SACO, TipoCastigo.MUESTRAS, setOf(UnidadPrecio.KILO), RedondeoIngreso.KILO_ENTERO),
         )
     }
 }

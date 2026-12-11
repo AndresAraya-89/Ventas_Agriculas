@@ -106,11 +106,14 @@ class ReporteTest {
         assertTrue(j.contains(""""kilos_netos": 146"""))
     }
 
-    @Test fun informeSimpleListaSacos() {
+    @Test fun informeSimpleEsUnResumenSinLista() {
+        // RF-64: el texto de WhatsApp es un resumen ejecutivo; la lista va en el PDF.
         val t = Reporte.informeSimple(venta)
         assertTrue(t.contains("VENTA #1 · ÑAME · PRIMERA · 28/11/2026"))
-        assertTrue(t.contains("Saco 1: 62 kg (digitado 61.62)"))
-        assertTrue(t.contains("Muestra 1: 23.34 → 23 kg · castigo 23.34 − 21.04 = 2.30 kg"))
+        assertTrue(t.contains("Kilos netos: 146.00 kg (2 sacos + 1 muestra)"), t)
+        assertTrue(t.contains("Castigo calculado (1 muestra): 9.85 %"), t)
+        assertTrue(t.contains("La lista de los 2 sacos + 1 muestra va en el informe PDF"), t)
+        assertTrue(!t.contains("Saco 1:") && !t.contains("Muestra 1:"), t)
     }
 
     @Test fun justificacionUsaLosNumerosDeLaVenta() {
@@ -130,8 +133,7 @@ class ReporteTest {
         assertEquals(TipoBulto.CAJA, ini.getValue("Camote").bulto)
         val ayote = venta.copy(cultivo = "Ayote", reglas = ini.getValue("Ayote"))
         val t = Reporte.informeSimple(ayote)
-        assertTrue(t.contains("*Cajas (2)*"))
-        assertTrue(t.contains("Caja 1: 62 kg (digitado 61.62)"))
+        assertTrue(t.contains("Kilos netos: 123.00 kg (2 cajas)"), t)
         assertTrue(Reporte.json(ayote).contains(""""bulto": "caja""""))
         assertTrue(Reporte.justificacion(ayote).contains("Cada caja se redondea"))
     }
@@ -149,7 +151,8 @@ class CultivosTest {
         assertEquals(TipoCastigo.NO_APLICA, ini.getValue("Ayote").castigo)
         assertEquals(TipoCastigo.KILOS_QUINTAL, ini.getValue("Tiquisque").castigo)
         assertEquals(RedondeoIngreso.MILLAR, ini.getValue("Tiquisque").ingreso)
-        assertEquals(RedondeoIngreso.EXACTO, ini.getValue("Ñame").ingreso)
+        assertEquals(RedondeoIngreso.KILO_ENTERO, ini.getValue("Ñame").ingreso)
+        assertEquals(RedondeoIngreso.KILO_ENTERO, ini.getValue("Camote").ingreso)
         assertTrue(ini.getValue("Tiquisque").permiteQuintal)
         assertTrue(!ini.getValue("Ñame").permiteQuintal)
     }
@@ -236,8 +239,8 @@ class RevisionV12Test {
 
     @Test fun nombresDeKilosRP06() {
         val t = Reporte.informeSimple(Venta(1, "Ñame", fecha, bd("800"), s, m))
-        assertTrue(t.contains("Kilos castigados en muestras: 2.30"))
-        assertTrue(t.contains("Kilos descontados: 14.39"))
+        assertTrue(t.contains("Kilos descontados: 14.00 kg"), t) // 146 − 132 (kilo entero, RN-26)
+        assertTrue(Reporte.filasInforme(Venta(1, "Ñame", fecha, bd("800"), s, m)).toMap()["Kilos castigados en muestras"] == "2.30")
         val q = Reporte.informeSimple(Venta(2, "Tiquisque", fecha, bd("2000"), s, emptyList(), castigoAcordado = bd("5"), reglas = SACOS_ACORDADO))
         // Con precio por quintal se usan los nombres del Excel del tiquisque (RP-07).
         assertTrue(q.contains("Kilos castigados: 6.15")) // 123 × 5 %

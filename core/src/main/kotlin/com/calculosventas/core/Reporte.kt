@@ -54,6 +54,9 @@ data class Venta(
     /** El ingreso se baja al millar (regla de ingreso de la venta, RN-21). */
     val alMillar: Boolean get() = reglas.ingreso == RedondeoIngreso.MILLAR
 
+    /** Los kilos totales se redondean al kilo entero antes de multiplicar por el precio (RN-26). */
+    val kilosEnteros: Boolean get() = reglas.ingreso == RedondeoIngreso.KILO_ENTERO
+
     /** Cálculo con los datos actuales de la venta. */
     val calculoActual: ResultadoVenta get() = when (tipoCastigo) {
         TipoCastigo.MUESTRAS -> CalculoVenta.calcular(precioKilo, bultos, muestras, reglas.ingreso)
@@ -128,6 +131,7 @@ data class PasoJustificacion(
 )
 
 object Reporte {
+    private val CIEN = BigDecimal(100)
     private val fechaCorta = DateTimeFormatter.ofPattern("dd/MM/yyyy")
     private val f = Formato
 
@@ -203,66 +207,69 @@ object Reporte {
         venta.bultos.any { it.conDecimales } ||
             (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.any { it.pesoReal.compareTo(it.redondeo) != 0 })
 
-    /** Informe simple para WhatsApp: datos de la tabla del Excel + lista de bultos. */
+    /**
+     * Con la regla «Kilos totales al kilo entero» (RN-26): los kilos totales ANTES de redondearlos (ej. 1 779.04),
+     * para mostrar de dónde sale el kilo entero. Null si la venta no usa la regla o si ya salen enteros.
+     */
+    fun kilosTotalesSinRedondear(venta: Venta): BigDecimal? {
+        if (!venta.kilosEnteros) return null
+        val r = venta.resultado
+        val exactos = r.kilosNetos - r.kilosNetos.multiply(r.porcentajeCastigo).divide(CIEN, MC)
+        return if (exactos.compareTo(r.kilosTotales) == 0) null else exactos
+    }
+
+    /** «1 779.04 kg → 1 779.00 kg» con la regla del kilo entero; si no, solo los kilos totales. */
+    internal fun conRedondeoKilos(venta: Venta, kilosTotales: BigDecimal): String =
+        kilosTotalesSinRedondear(venta)?.let { "${f.decimal(it)} kg → ${f.decimal(kilosTotales)} kg" } ?: "${f.decimal(kilosTotales)} kg"
+
+    /** Castigo del resumen ejecutivo: el que se acordó o el que se calculó con las muestras. */
+    private fun lineaCastigo(venta: Venta, porcentaje: BigDecimal, castigoPorQuintal: BigDecimal?): String = when (venta.tipoCastigo) {
+        TipoCastigo.MUESTRAS -> {
+            val n = venta.muestras.size
+            "Castigo calculado (${if (n == 0) "sin muestras" else "$n ${if (n == 1) "muestra" else "muestras"}"}): ${f.porcentaje(porcentaje)}"
+        }
+        TipoCastigo.ACORDADO -> "Castigo acordado: ${f.porcentaje(porcentaje)}"
+        TipoCastigo.KILOS_QUINTAL -> "Castigo por quintal: ${f.decimal(castigoPorQuintal ?: BigDecimal.ZERO)} kg"
+        TipoCastigo.NO_APLICA -> "Castigo: no aplica (selección manual al pesar)"
+    }
+
+    /**
+     * Resumen ejecutivo para WhatsApp (RF-64): solo los datos de la venta, sin la lista de bultos ni de muestras,
+     * para que el mensaje nunca se corte. La lista completa va en el informe PDF (RF-60).
+     */
     fun informeSimple(venta: Venta): String {
         val r = venta.resultado
         val b = venta.tipoBulto
+        val q = venta.porQuintalExcel
+        val n = venta.bultos.size
+        val conMuestras = venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.isNotEmpty()
+        val cuantos = "$n ${if (n == 1) b.singular else b.plural}" +
+            if (conMuestras) " + ${venta.muestras.size} ${if (venta.muestras.size == 1) "muestra" else "muestras"}" else ""
         return buildString {
             appendLine("*VENTA #${venta.id} · ${venta.cultivo.uppercase()} · ${venta.categoria.uppercase()} · ${venta.fecha.format(fechaCorta)}*")
-            val q = venta.porQuintalExcel
             if (q != null) {
                 // Nombres y orden de la hoja Ingresos del Excel del tiquisque (RP-07).
-                appendLine("Tipo: ${venta.categoria}")
-                appendLine("Kilos brutos: ${f.decimal(q.kilosBrutos)}")
-                appendLine("Quintales brutos: ${f.decimal(q.quintalesBrutos)}")
-                filasCastigoExcel(q).forEach { (k, v) -> appendLine("$k: $v") }
-                appendLine("Kilos castigados: ${f.decimal(q.kilosCastigados)}")
-                appendLine("Kilos netos: ${f.decimal(q.kilosNetos)}")
-                appendLine("Quintales netos: ${f.decimal(q.quintalesNetos)}")
                 if (venta.porQuintal) appendLine("Precio por quintal: ${f.colones(venta.precioQuintal!!)}")
                 else appendLine("Precio por kilo: ${f.colones(r.precioPorKilo)}")
-            } else if (venta.porQuintal) {
-                appendLine("Precio por quintal (46 kg): ${f.colones(venta.precioQuintal!!)}")
-                appendLine("Precio por kilo: ${f.colones(r.precioPorKilo)} (quintal ÷ 46)")
+                appendLine("Kilos brutos: ${f.decimal(q.kilosBrutos)} kg ($cuantos)")
+                appendLine("Quintales brutos: ${f.decimal(q.quintalesBrutos)} qq")
+                appendLine(lineaCastigo(venta, q.porcentajeCastigo, q.castigoPorQuintal))
+                appendLine("Kilos castigados: ${f.decimal(q.kilosCastigados)} kg")
+                appendLine("Kilos netos: ${f.decimal(q.kilosNetos)} kg")
+                appendLine("Quintales netos: ${f.decimal(q.quintalesNetos)} qq")
+                appendLine("Total: ${f.colones(r.total)}")
             } else {
                 appendLine("Precio por kilo: ${f.colones(r.precioPorKilo)}")
+                appendLine("Kilos netos: ${f.decimal(r.kilosNetos)} kg ($cuantos)")
+                appendLine(lineaCastigo(venta, r.porcentajeCastigo, null))
+                if (venta.tipoCastigo != TipoCastigo.NO_APLICA) appendLine("Kilos descontados: ${f.decimal(r.kilosDescontados)} kg")
+                appendLine("Kilos totales: ${f.decimal(r.kilosTotales)} kg")
+                if (venta.alMillar) appendLine("Total: ${f.colones(r.total)}")
             }
-            if (q == null) appendLine("Kilos netos: ${f.decimal(r.kilosNetos)}")
-            if (q == null) when (venta.tipoCastigo) {
-                TipoCastigo.MUESTRAS -> {
-                    appendLine("Kilos de muestra: ${f.decimal(r.kilosMuestra)}")
-                    appendLine("Kilos castigados en muestras: ${f.decimal(r.kilosCastigados)}")
-                    appendLine("Porcentaje de castigo: ${f.porcentaje(r.porcentajeCastigo)}")
-                    appendLine("Kilos descontados: ${f.decimal(r.kilosDescontados)}")
-                }
-                TipoCastigo.ACORDADO -> {
-                    appendLine("Castigo acordado: ${f.porcentaje(r.porcentajeCastigo)}")
-                    appendLine("Kilos descontados: ${f.decimal(r.kilosDescontados)}")
-                }
-                TipoCastigo.NO_APLICA -> appendLine("Castigo: no aplica (selección manual al pesar)")
-                TipoCastigo.KILOS_QUINTAL -> {}
-            }
-            if (q == null) appendLine("Kilos totales: ${f.decimal(r.kilosTotales)}")
-            if (q != null || venta.alMillar) appendLine("Total: ${f.colones(r.total)}")
             appendLine("*INGRESO: ${f.colones(r.ingreso)}*" + if (venta.alMillar) " (bajado al millar)" else "")
-            // El redondeo solo se informa si algo se digitó con decimales (RF-23, RN-25).
-            if (hayDecimales(venta)) appendLine("Redondeo: ${f.conSigno(r.diferenciaRedondeo)} kg (real ${f.decimal(r.pesoReal)})")
             appendLine()
-            appendLine("*${b.tituloPlural} (${venta.bultos.size})*")
-            venta.bultos.forEach {
-                appendLine("${b.titulo} ${it.numero}: ${f.entero(it.redondeo)} kg" + if (it.conDecimales) " (digitado ${f.decimal(it.pesoReal)})" else "")
-            }
-            if (venta.tipoCastigo == TipoCastigo.MUESTRAS && venta.muestras.isNotEmpty()) {
-                appendLine()
-                appendLine("*Muestras (${venta.muestras.size})* peso real → redondeo · castigo (real − limpio)")
-                venta.muestras.forEach {
-                    appendLine(
-                        "Muestra ${it.numero}: ${f.decimal(it.pesoReal)} → ${f.entero(it.redondeo)} kg" +
-                            " · castigo ${f.decimal(it.pesoReal)} − ${f.decimal(it.pesoLimpio)} = ${f.decimal(it.kilosCastigados)} kg"
-                    )
-                }
-            }
-        }.trimEnd()
+            append("_La lista de los $cuantos va en el informe PDF._")
+        }
     }
 
     /**
@@ -299,25 +306,31 @@ object Reporte {
             )
         }
 
-        // 2-4. Castigo
-        val restaCastigo = "${f.entero(r.kilosNetos)} − ${f.decimal(r.kilosDescontados)} = ${f.decimal(r.kilosTotales)} kg"
+        // 2-4. Castigo. Con «kilo entero» (RN-26) primero se muestra la cuenta exacta y luego el redondeo.
+        val sinRedondear = kilosTotalesSinRedondear(venta)
+        val descontadosExactos = sinRedondear?.let { r.kilosNetos - it } ?: r.kilosDescontados
+        val restaCastigo = "${f.entero(r.kilosNetos)} − ${f.decimal(descontadosExactos)} = ${conRedondeoKilos(venta, r.kilosTotales)}"
+        val explicaTotales = "Kilos netos menos lo castigado: lo que realmente se compra." + (sinRedondear?.let {
+            " Se redondea al kilo entero (desde 0.50 sube; menos de 0.50 baja), así no se pagan fracciones de kilo: " +
+                "los kilos descontados quedan en ${f.entero(r.kilosNetos)} − ${f.entero(r.kilosTotales)} = ${f.decimal(r.kilosDescontados)} kg."
+        } ?: "")
         when (venta.tipoCastigo) {
             TipoCastigo.MUESTRAS -> {
                 pasos += pasoPorcentajeMuestras(venta, r)
                 pasos += PasoJustificacion(
                     "Kilos que se descuentan",
-                    "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(r.kilosDescontados)} kg",
+                    "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(descontadosExactos)} kg",
                     "El porcentaje se aplica a los kilos netos, que incluyen las muestras porque también se pagan.",
                 )
-                pasos += PasoJustificacion("Kilos totales a pagar", restaCastigo, "Kilos netos menos lo castigado: lo que realmente se compra.")
+                pasos += PasoJustificacion("Kilos totales a pagar", restaCastigo, explicaTotales)
             }
             TipoCastigo.ACORDADO -> {
                 pasos += PasoJustificacion(
                     "Kilos que se descuentan",
-                    "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(r.kilosDescontados)} kg",
+                    "${f.entero(r.kilosNetos)} × ${f.porcentaje(r.porcentajeCastigo)} = ${f.decimal(descontadosExactos)} kg",
                     "El castigo de ${f.porcentaje(r.porcentajeCastigo)} lo indicó el comprador y se aceptó en la negociación; no se pesan muestras.",
                 )
-                pasos += PasoJustificacion("Kilos totales a pagar", restaCastigo, "Kilos netos menos lo castigado: lo que realmente se compra.")
+                pasos += PasoJustificacion("Kilos totales a pagar", restaCastigo, explicaTotales)
             }
             TipoCastigo.NO_APLICA -> pasos += PasoJustificacion(
                 "Kilos totales a pagar",
@@ -397,11 +410,14 @@ object Reporte {
                 "Un quintal (qq) son 46 kg.",
             ),
         )
-        val porPorcentaje = "${f.decimal(q.kilosBrutos)} × ${f.porcentaje(q.porcentajeCastigo)} = ${f.decimal(q.kilosCastigados)} kg"
+        // Con «kilo entero» (RN-26) los castigados se muestran exactos y los kilos netos se redondean después.
+        val sinRedondear = kilosTotalesSinRedondear(venta)
+        val castigadosExactos = sinRedondear?.let { q.kilosBrutos - it } ?: q.kilosCastigados
+        val porPorcentaje = "${f.decimal(q.kilosBrutos)} × ${f.porcentaje(q.porcentajeCastigo)} = ${f.decimal(castigadosExactos)} kg"
         when (q.forma) {
             TipoCastigo.KILOS_QUINTAL -> pasos += PasoJustificacion(
                 "Kilos castigados",
-                "${f.decimal(q.quintalesBrutos)} qq × ${f.decimal(q.castigoPorQuintal)} kg = ${f.decimal(q.kilosCastigados)} kg",
+                "${f.decimal(q.quintalesBrutos)} qq × ${f.decimal(q.castigoPorQuintal)} kg = ${f.decimal(castigadosExactos)} kg",
                 "El comprador castiga ${f.decimal(q.castigoPorQuintal)} kg por cada quintal; se acordó en la negociación y no se pesan muestras.",
             )
             TipoCastigo.ACORDADO -> pasos += PasoJustificacion(
@@ -422,8 +438,10 @@ object Reporte {
         pasos += listOf(
             PasoJustificacion(
                 "Kilos netos",
-                "${f.decimal(q.kilosBrutos)} − ${f.decimal(q.kilosCastigados)} = ${f.decimal(q.kilosNetos)} kg",
-                "Kilos brutos menos los castigados: lo que realmente se compra.",
+                "${f.decimal(q.kilosBrutos)} − ${f.decimal(castigadosExactos)} = ${conRedondeoKilos(venta, q.kilosNetos)}",
+                "Kilos brutos menos los castigados: lo que realmente se compra." + (sinRedondear?.let {
+                    " Se redondea al kilo entero (desde 0.50 sube; menos de 0.50 baja): los kilos castigados quedan en ${f.decimal(q.kilosCastigados)} kg."
+                } ?: ""),
             ),
             PasoJustificacion(
                 "Quintales netos",

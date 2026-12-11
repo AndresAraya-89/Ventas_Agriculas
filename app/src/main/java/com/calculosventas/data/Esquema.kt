@@ -3,7 +3,7 @@ package com.calculosventas.data
 /**
  * Esquema de la base de datos local ventas.db.
  *
- * Versión 5 = modelo relacional normalizado de la ERS 1.5 (Apéndice C):
+ * Versión 6 = modelo relacional normalizado de la ERS 1.5 (Apéndice C) con la regla «Kilos totales al kilo entero» (ERS 2.0):
  * cultivos, reglas, reglas_cultivos, ventas, reglas_venta, castigos_acordados, castigos_quintal, bultos,
  * muestras, resultados_venta, seguridad y la vista v_bultos.
  * Los números se guardan como TEXT para conservar el valor exacto (BigDecimal).
@@ -15,7 +15,7 @@ package com.calculosventas.data
  * Las sentencias están separadas en listas para poder probar la migración fuera de Android.
  */
 object Esquema {
-    const val VERSION = 5
+    const val VERSION = 6
 
     /**
      * Cambia la forma de castigo de UNA venta (RF-58, RN-23): solo su copia de reglas, nunca las del
@@ -75,6 +75,10 @@ INSERT INTO reglas (id, grupo, clave, nombre) VALUES
     (8, 'castigo', 'kilos_quintal', 'Castigo en kilos por quintal'),
     (9, 'ingreso', 'exacto', 'Ingreso exacto'),
     (10, 'ingreso', 'millar', 'Ingreso bajado al millar')"""
+
+    /** Regla que agrega la versión 6 (ERS 2.0, RN-26): los kilos totales se pagan en kilos enteros. */
+    private const val SEMBRAR_REGLAS_V6 =
+        "INSERT INTO reglas (id, grupo, clave, nombre) VALUES (11, 'ingreso', 'kilo_entero', 'Kilos totales al kilo entero')"
 
     /** Tabla puente con el grupo repetido: la llave compuesta impide que no coincida con el catálogo. */
     private fun tablaReglasDe(nombre: String, columna: String, padre: String) = """
@@ -195,15 +199,15 @@ FROM bultos""",
     /** Instalación nueva: los cuatro cultivos iniciales con sus reglas (ERS, sección 2.1.1). */
     val CREAR: List<String> = listOf(
         tablaCultivos("cultivos"),
-        TABLA_REGLAS, SEMBRAR_REGLAS_V4, SEMBRAR_REGLAS_V5,
+        TABLA_REGLAS, SEMBRAR_REGLAS_V4, SEMBRAR_REGLAS_V5, SEMBRAR_REGLAS_V6,
         "INSERT INTO cultivos (id, nombre) VALUES (1, 'Tiquisque'), (2, 'Ayote'), (3, 'Camote'), (4, 'Ñame')",
         tablaReglasDe("reglas_cultivos", "cultivo_id", "cultivos"),
         """
 INSERT INTO reglas_cultivos (cultivo_id, regla_id, grupo) VALUES
     (1, 1, 'bulto'), (1, 8, 'castigo'), (1, 6, 'precio'), (1, 7, 'precio'), (1, 10, 'ingreso'),
-    (2, 2, 'bulto'), (2, 5, 'castigo'), (2, 6, 'precio'), (2, 9, 'ingreso'),
-    (3, 2, 'bulto'), (3, 3, 'castigo'), (3, 6, 'precio'), (3, 9, 'ingreso'),
-    (4, 1, 'bulto'), (4, 3, 'castigo'), (4, 6, 'precio'), (4, 9, 'ingreso')""",
+    (2, 2, 'bulto'), (2, 5, 'castigo'), (2, 6, 'precio'), (2, 11, 'ingreso'),
+    (3, 2, 'bulto'), (3, 3, 'castigo'), (3, 6, 'precio'), (3, 11, 'ingreso'),
+    (4, 1, 'bulto'), (4, 3, 'castigo'), (4, 6, 'precio'), (4, 11, 'ingreso')""",
         tablaVentas("ventas"),
         tablaReglasDe("reglas_venta", "venta_id", "ventas"),
         tablaCastigos("castigos_acordados"),
@@ -331,5 +335,26 @@ WHERE nombre = 'Tiquisque' AND descripcion = '$DESC_TIQUISQUE_V4'
         """
 UPDATE reglas_cultivos SET regla_id = 8
 WHERE regla_id = 4 AND cultivo_id IN (SELECT id FROM cultivos WHERE nombre = 'Tiquisque')""",
+    )
+
+    /**
+     * Versión 5 → 6 (ERS 2.0, RN-26): regla «Kilos totales al kilo entero» en el grupo ingreso.
+     * La reciben los cultivos con «Ingreso exacto» que no se venden por quintal (en la configuración inicial:
+     * ñame, camote y ayote) y sus ventas SIN CALCULAR. Las ventas calculadas conservan «Ingreso exacto» y su
+     * monto (RN-13, RN-15); el tiquisque sigue como su Excel.
+     */
+    val MIGRAR_V5_A_V6: List<String> = listOf(
+        SEMBRAR_REGLAS_V6,
+        """
+UPDATE reglas_cultivos SET regla_id = 11
+WHERE grupo = 'ingreso' AND regla_id = 9
+  AND cultivo_id NOT IN (SELECT cultivo_id FROM reglas_cultivos WHERE regla_id IN (7, 8))""",
+        """
+UPDATE reglas_venta SET regla_id = 11
+WHERE grupo = 'ingreso' AND regla_id = 9
+  AND venta_id IN (
+      SELECT v.id FROM ventas v JOIN reglas_cultivos rc ON rc.cultivo_id = v.cultivo_id
+      WHERE v.calculada = 0 AND rc.grupo = 'ingreso' AND rc.regla_id = 11)
+  AND venta_id NOT IN (SELECT venta_id FROM reglas_venta WHERE regla_id IN (7, 8))""",
     )
 }

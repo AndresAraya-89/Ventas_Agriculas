@@ -167,8 +167,9 @@ object CalculoVenta {
         require(precioPorKilo.signum() >= 0) { "El precio no puede ser negativo" }
         require(esCastigoQuintalValido(castigoPorQuintal)) { "El castigo debe ser menor que 46 kg por quintal" }
         val brutos = bultos.sumOf { it.redondeo }
-        val castigados = brutos.divide(KILOS_POR_QUINTAL, MC).multiply(castigoPorQuintal, MC)
-        val netos = brutos - castigados
+        // Con «kilo entero» los kilos netos se redondean y los castigados son la diferencia (RN-26).
+        val netos = ingreso.kilos(brutos - brutos.divide(KILOS_POR_QUINTAL, MC).multiply(castigoPorQuintal, MC))
+        val castigados = brutos - netos
         val total = if (precioQuintal != null) netos.divide(KILOS_POR_QUINTAL, MC).multiply(precioQuintal, MC)
         else netos.multiply(precioPorKilo, MC)
         val pesoReal = bultos.sumOf { it.pesoReal }
@@ -192,9 +193,9 @@ object CalculoVenta {
         kilosMuestra: BigDecimal, kilosCastigados: BigDecimal, porcentaje: BigDecimal,
         redondeoIngreso: RedondeoIngreso,
     ): ResultadoVenta {
-        // Excel: G = C - C * F%
-        val descontados = kilosNetos.multiply(porcentaje).divide(CIEN, MC)
-        val kilosTotales = kilosNetos - descontados
+        // Excel: G = C - C * F%; con «kilo entero» se redondea G y los descontados son la diferencia (RN-26).
+        val kilosTotales = redondeoIngreso.kilos(kilosNetos - kilosNetos.multiply(porcentaje).divide(CIEN, MC))
+        val descontados = kilosNetos - kilosTotales
         // Excel: H = G * B
         val total = kilosTotales.multiply(precioPorKilo, MC)
         return ResultadoVenta(

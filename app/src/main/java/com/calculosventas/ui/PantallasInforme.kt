@@ -127,23 +127,15 @@ fun PantallaCompartir(vm: VentaViewModel) {
 
     PantallaBase(titulo = "Compartir por WhatsApp", onAtras = { vm.atras() }) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // RF-64: el PDF va primero; es el informe formal y no tiene el límite de caracteres de WhatsApp.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("A · Informe simple", fontWeight = FontWeight.Bold)
-                Text("El que más se usa", fontSize = 12.sp, color = TintaSuave)
-            }
-            Surface(color = AzulClaro, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(simple.replace("*", ""), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp))
-            }
-            BotonPrincipal("Enviar informe simple", onClick = { compartirTexto(context, simple) })
-
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("B · Informe en PDF", fontWeight = FontWeight.Bold)
-                Text("Con todos los ${venta.tipoBulto.plural}", fontSize = 12.sp, color = TintaSuave)
+                Text("A · Informe en PDF", fontWeight = FontWeight.Bold)
+                Text("El informe formal", fontSize = 12.sp, color = TintaSuave)
             }
             Surface(color = AzulClaro, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "Resumen, ingreso, muestras y los ${venta.bultos.size} ${venta.tipoBulto.plural} en listas de 10 con su suma. " +
-                        "Ideal cuando son muchos ${venta.tipoBulto.plural} y el texto se corta en WhatsApp. " +
+                        "Es el que se envía a los socios y al comprador. " +
                         "El PDF se arma en el momento y no se guarda en el teléfono.",
                     fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp),
                 )
@@ -160,6 +152,15 @@ fun PantallaCompartir(vm: VentaViewModel) {
                     else Toast.makeText(context, "No se pudo crear el PDF", Toast.LENGTH_LONG).show()
                 }
             })
+
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("B · Resumen por WhatsApp", fontWeight = FontWeight.Bold)
+                Text("Sin la lista de ${venta.tipoBulto.plural}", fontSize = 12.sp, color = TintaSuave)
+            }
+            Surface(color = AzulClaro, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(simple.replace("*", "").replace("_", ""), fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(14.dp))
+            }
+            BotonSecundario("Enviar resumen", onClick = { compartirTexto(context, simple) })
 
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("C · Respaldo de datos (JSON)", fontWeight = FontWeight.Bold)

@@ -59,10 +59,11 @@ class EsquemaTest {
         exec("INSERT INTO muestras (venta_id, numero, peso, castigados) VALUES (1, 1, '23.34', '2.3'), (5, 1, '20', '1')")
     }
 
-    /** De la versión 2 a la 5, como lo hace VentasDb.onUpgrade. */
+    /** De la versión 2 a la 6, como lo hace VentasDb.onUpgrade. */
     private fun Connection.migrarTodo() {
         migrarHastaV4()
         Esquema.MIGRAR_V4_A_V5.forEach { exec(it) }
+        Esquema.MIGRAR_V5_A_V6.forEach { exec(it) }
         llavesOn()
     }
 
@@ -78,12 +79,12 @@ class EsquemaTest {
         conexion().use { c ->
             Esquema.CREAR.forEach { c.exec(it) }
             c.llavesOn()
-            assertEquals("10", c.uno("SELECT COUNT(*) FROM reglas"))
+            assertEquals("11", c.uno("SELECT COUNT(*) FROM reglas"))
             assertEquals(listOf("Tiquisque", "Ayote", "Camote", "Ñame"), c.filas("SELECT nombre FROM cultivos ORDER BY id").map { it[0] })
             assertEquals(listOf("saco", "kilo", "quintal", "kilos_quintal", "millar"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
-            assertEquals(listOf("caja", "no_aplica", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 2))
-            assertEquals(listOf("caja", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 3))
-            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
+            assertEquals(listOf("caja", "no_aplica", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 2))
+            assertEquals(listOf("caja", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 3))
+            assertEquals(listOf("saco", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
             assertTrue(c.uno("SELECT descripcion FROM cultivos WHERE nombre = 'Tiquisque'")!!.contains("castiga unos kilos por cada quintal"))
             assertTrue(c.filas("PRAGMA table_info(resultados_venta)").map { it[1] }.contains("total"))
             assertEquals(listOf("recurso:cultivo_name", "1"), c.filas("SELECT foto, activo FROM cultivos WHERE nombre = 'Ñame'")[0])
@@ -125,10 +126,11 @@ class EsquemaTest {
             // Los cultivos ya no tienen las reglas en columnas.
             val columnas = c.filas("PRAGMA table_info(cultivos)").map { it[1] }
             assertEquals(listOf("id", "nombre", "descripcion", "foto", "activo"), columnas)
-            // Cada venta recibió la copia de las reglas de su cultivo (y en la v5, «Ingreso exacto»).
+            // Cada venta recibió la copia de las reglas de su cultivo (en la v5, «Ingreso exacto»; en la v6, las
+            // ventas sin calcular de cultivos por kilo pasan a «Kilos totales al kilo entero»).
             assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
             assertEquals(listOf("saco", "acordado", "kilo", "quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 2))
-            assertEquals(listOf("caja", "no_aplica", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 3))
+            assertEquals(listOf("caja", "no_aplica", "kilo", "kilo_entero"), c.reglasDe("reglas_venta", "venta_id", 3))
             assertEquals("22", c.uno("SELECT COUNT(*) FROM reglas_venta")) // ñame 4 + tiquisque 5 + ayote 4 + tiquisque 5 + camote 4
             assertEquals("recurso:cultivo_tiquisque", c.uno("SELECT foto FROM cultivos WHERE id = 1"))
             // Las referencias de las tablas hijas apuntan a la tabla definitiva.
@@ -192,7 +194,7 @@ class EsquemaTest {
             c.falla("INSERT INTO reglas_cultivos VALUES (4, 2, 'precio')")   // el grupo debe coincidir con el catálogo
             c.exec("INSERT INTO reglas_cultivos VALUES (4, 7, 'precio')")    // precio: puede tener kilo y quintal
             c.falla("INSERT INTO reglas_cultivos VALUES (4, 10, 'ingreso')")  // ni dos reglas de ingreso
-            c.falla("INSERT INTO reglas (id, grupo, clave, nombre) VALUES (11, 'medida', 'arroba', 'Arroba')")
+            c.falla("INSERT INTO reglas (id, grupo, clave, nombre) VALUES (12, 'medida', 'arroba', 'Arroba')")
             c.falla("INSERT INTO seguridad VALUES (2, 'h', 's', '¿?', 'h', 's', 0, NULL)") // una sola fila
             c.falla("INSERT INTO cultivos (nombre) VALUES ('Ñame')")         // nombre único
             // Borrar un cultivo borra sus reglas asignadas.
@@ -245,6 +247,40 @@ class EsquemaTest {
         }
     }
 
+    /**
+     * Versión 5 → 6 (RN-26): la venta 17 ya calculada (1 779.04 kg) conserva «Ingreso exacto»; la venta en curso
+     * del mismo día y los cultivos por kilo pasan a kilos enteros; el tiquisque y un cultivo propio al millar no cambian.
+     */
+    @Test fun migracionV6KilosEnterosSoloParaLoNuevo() {
+        conexion().use { c ->
+            c.crearV2(); c.migrarHastaV4()
+            Esquema.MIGRAR_V4_A_V5.forEach { c.exec(it) }
+            c.exec("INSERT INTO cultivos (id, nombre, activo) VALUES (5, 'Yuca', 1)")
+            c.exec("INSERT INTO reglas_cultivos VALUES (5, 2, 'bulto'), (5, 4, 'castigo'), (5, 6, 'precio'), (5, 10, 'ingreso')")
+            c.exec("INSERT INTO ventas (id, cultivo_id, fecha, calculada) VALUES (17, 4, '2026-12-10', 1), (18, 4, '2026-12-10', 0)")
+            c.exec("INSERT INTO reglas_venta SELECT v.id, rc.regla_id, rc.grupo FROM ventas v JOIN reglas_cultivos rc ON rc.cultivo_id = v.cultivo_id WHERE v.id IN (17, 18)")
+            c.exec("""INSERT INTO resultados_venta (venta_id, precio_kilo, kilos_netos, porcentaje_castigo, kilos_descontados,
+                      kilos_totales, total, ingreso, fecha_calculo)
+                      VALUES (17, '800', '1866', '4.66', '86.9556', '1779.0444', '1423235.52', '1423235.52', '2026-12-10T10:00')""")
+            Esquema.MIGRAR_V5_A_V6.forEach { c.exec(it) }
+            c.llavesOn()
+            assertEquals("kilo_entero", c.uno("SELECT clave FROM reglas WHERE id = 11"))
+            assertEquals(listOf("saco", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 4))
+            assertEquals(listOf("caja", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 3))
+            assertEquals(listOf("caja", "no_aplica", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", 2))
+            assertEquals(listOf("saco", "kilo", "quintal", "kilos_quintal", "millar"), c.reglasDe("reglas_cultivos", "cultivo_id", 1))
+            assertEquals(listOf("caja", "acordado", "kilo", "millar"), c.reglasDe("reglas_cultivos", "cultivo_id", 5))
+            // La venta calculada conserva su regla y su monto; la que está en curso pasa a kilos enteros.
+            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 17))
+            assertEquals("1423235.52", c.uno("SELECT ingreso FROM resultados_venta WHERE venta_id = 17"))
+            assertEquals(listOf("saco", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_venta", "venta_id", 18))
+            // Las ventas de tiquisque (por quintal) siguen con su regla.
+            assertEquals(listOf("saco", "acordado", "kilo", "quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 2))
+            // Una sola regla de ingreso por cultivo y por venta.
+            assertEquals("0", c.uno("SELECT COUNT(*) FROM (SELECT venta_id FROM reglas_venta WHERE grupo = 'ingreso' GROUP BY venta_id HAVING COUNT(*) > 1)"))
+        }
+    }
+
     /** RF-58: una venta de ñame negociada al 6 % cambia su castigo sin tocar el cultivo. */
     @Test fun cambiarFormaDeCastigoDeUnaVenta() {
         conexion().use { c ->
@@ -261,13 +297,13 @@ class EsquemaTest {
             }
             cambiar("acordado")
             c.exec("INSERT INTO castigos_acordados (venta_id, porcentaje) VALUES (1, '6')")
-            assertEquals(listOf("saco", "acordado", "kilo", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
-            assertEquals(listOf("saco", "muestras", "kilo", "exacto"), c.reglasDe("reglas_cultivos", "cultivo_id", name))
+            assertEquals(listOf("saco", "acordado", "kilo", "kilo_entero"), c.reglasDe("reglas_venta", "venta_id", 1))
+            assertEquals(listOf("saco", "muestras", "kilo", "kilo_entero"), c.reglasDe("reglas_cultivos", "cultivo_id", name))
             assertEquals("0", c.uno("SELECT COUNT(*) FROM muestras WHERE venta_id = 1"))
             assertEquals("1", c.uno("SELECT COUNT(*) FROM bultos WHERE venta_id = 1"))
             assertEquals("0", c.uno("SELECT calculada FROM ventas WHERE id = 1"))
             cambiar("kilos_quintal")
-            assertEquals(listOf("saco", "kilo", "kilos_quintal", "exacto"), c.reglasDe("reglas_venta", "venta_id", 1))
+            assertEquals(listOf("saco", "kilo", "kilos_quintal", "kilo_entero"), c.reglasDe("reglas_venta", "venta_id", 1))
             assertEquals("0", c.uno("SELECT COUNT(*) FROM castigos_acordados WHERE venta_id = 1"))
             // Una clave que no es de castigo no se puede poner (queda NULL y la llave lo rechaza).
             c.falla("UPDATE reglas_venta SET regla_id = (SELECT id FROM reglas WHERE grupo = 'castigo' AND clave = 'kilo') WHERE venta_id = 1 AND grupo = 'castigo'")

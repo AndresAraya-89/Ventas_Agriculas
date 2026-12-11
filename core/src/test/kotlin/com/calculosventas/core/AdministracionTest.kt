@@ -13,20 +13,21 @@ import kotlin.test.assertTrue
 
 /** Reglas por cultivo administrables (ERS 1.5, RF-42 y RF-48, RN-14 y RN-17). */
 class ReglasVentaTest {
-    @Test fun catalogoFijoDeDiezReglas() {
-        assertEquals(10, CatalogoReglas.TODAS.size)
-        assertEquals((1..10).toList(), CatalogoReglas.TODAS.map { it.id })
+    @Test fun catalogoFijoDeOnceReglas() {
+        assertEquals(11, CatalogoReglas.TODAS.size)
+        assertEquals((1..11).toList(), CatalogoReglas.TODAS.map { it.id }.sorted())
         assertEquals(listOf("saco", "caja"), CatalogoReglas.del(GrupoRegla.BULTO).map { it.clave })
         assertEquals(listOf("muestras", "acordado", "no_aplica", "kilos_quintal"), CatalogoReglas.del(GrupoRegla.CASTIGO).map { it.clave })
         assertEquals(listOf("kilo", "quintal"), CatalogoReglas.del(GrupoRegla.PRECIO).map { it.clave })
-        assertEquals(listOf("exacto", "millar"), CatalogoReglas.del(GrupoRegla.INGRESO).map { it.clave })
+        assertEquals(listOf("exacto", "kilo_entero", "millar"), CatalogoReglas.del(GrupoRegla.INGRESO).map { it.clave })
     }
 
     @Test fun deClavesYVuelta() {
         val t = ReglasVenta.deClaves(listOf("quintal", "millar", "saco", "kilo", "kilos_quintal"))
         assertEquals(ReglasVenta.INICIALES.getValue("Tiquisque"), t)
         assertEquals(listOf("saco", "kilos_quintal", "kilo", "quintal", "millar"), t.claves)
-        assertEquals(listOf("saco", "muestras", "kilo", "exacto"), ReglasVenta.INICIALES.getValue("Ñame").claves)
+        assertEquals(listOf("saco", "muestras", "kilo", "kilo_entero"), ReglasVenta.INICIALES.getValue("Ñame").claves)
+        assertEquals(RedondeoIngreso.KILO_ENTERO, ReglasVenta.deClaves(listOf("caja", "acordado", "kilo", "kilo_entero")).ingreso)
     }
 
     @Test fun unaReglaPorGrupoExclusivo() {
@@ -40,8 +41,8 @@ class ReglasVentaTest {
 
     @Test fun resumenYPasos() {
         val ini = ReglasVenta.INICIALES
-        assertEquals("Sacos · castigo por muestras", ini.getValue("Ñame").resumen)
-        assertEquals("Cajas · sin castigo", ini.getValue("Ayote").resumen)
+        assertEquals("Sacos · castigo por muestras · kilo entero", ini.getValue("Ñame").resumen)
+        assertEquals("Cajas · sin castigo · kilo entero", ini.getValue("Ayote").resumen)
         assertEquals("Sacos · kilos por quintal · quintal · al millar", ini.getValue("Tiquisque").resumen)
         assertEquals("Sacos · % acordado · quintal", SACOS_ACORDADO.resumen)
         assertEquals(listOf("Cajas", "Castigo", "Calcular"), ini.getValue("Camote").pasos)
@@ -56,7 +57,7 @@ class ReglasVentaTest {
         val v = Venta(9, "Yuca", LocalDate.of(2026, 11, 30), BigDecimal("100000"), (1..10).map { Bulto(it, BigDecimal("46")) },
             emptyList(), UnidadPrecio.QUINTAL, BigDecimal("5"), reglas = reglas)
         assertEquals("₡950 000.00", Formato.colones(v.resultado.ingreso))
-        assertTrue(Reporte.informeSimple(v).contains("Caja 1: 46 kg"))
+        assertTrue(Reporte.informeSimple(v).contains("(10 cajas)"))
         assertTrue(Reporte.json(v).contains(""""bulto": "caja""""))
         assertTrue(Reporte.json(v).contains(""""castigo": "acordado""""))
     }
